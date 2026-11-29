@@ -1,5 +1,7 @@
 # CLAUDE.md — Navigator
 
+> **Aktif Geliştirme Döngüsü (`v0.2.0` Çoklu Ajan İş Akışı):** `v0.2.0` geliştirme sürecinde (Gemini Modelleri + Claude Code + Cursor ayrı GitHub dallarında çalışır) dal adları, dalga sırası, dosya sahipliği ve PR kuralları için öncelikle [`AGENTS.md`](AGENTS.md) dosyasını oku ve oradaki **Claude Code** görev paketini uygula. Aşağıdaki mimari, derleme ve kalite kuralları aynen geçerlidir.
+
 Navigator is an independent Linux file manager inspired by File Pilot’s documented UX. It is not an official port. Do not copy File Pilot’s name, logo, artwork, or binaries. Do not reverse engineer File Pilot. Do not invent features and claim File Pilot has them; see docs/features.md.
 
 ## Orchestration
