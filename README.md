@@ -38,7 +38,7 @@
 Download the latest `.deb` package from [Releases](https://github.com/kaptanoguz/Navigator/releases) and install it:
 
 ```bash
-sudo apt install ./navigator_0.1.0_amd64.deb
+sudo apt install ./navigator_0.2.0_amd64.deb
 ```
 
 ### Set as Default File Manager (Optional)
