@@ -7,6 +7,7 @@
 #include <string>
 
 #include <navigator/i18n.hpp>
+#include <navigator/menu.hpp>
 
 #include "browser/format.hpp"
 #include "widgets/icons.hpp"
@@ -369,6 +370,15 @@ void BrowserView::draw(const BrowserFrame& f) {
     r.set_clip(RectF{l.body.x + hair, l.body.y, l.body.w - (2.0F * hair),
                      std::max(l.body.h - l.pad, 0.0F)});
     if (f.model.row_count() == 0) {
+        if ((mode != view::ViewMode::Details || grouped_details) && f.pointer.right_pressed &&
+            active_ == WidgetId::None && contains(l.body, f.pointer.x, f.pointer.y)) {
+            Intent cm;
+            cm.kind = Intent::Kind::OpenContextMenu;
+            cm.index = static_cast<std::size_t>(menu::MenuKind::ListBackground);
+            cm.x = f.pointer.x;
+            cm.y = f.pointer.y;
+            f.intents.push_back(std::move(cm));
+        }
         // An unreadable or truly empty folder says so, whatever filters are set.
         const BrowserModel& m = f.model;
         const bool plain = !m.loaded() || m.listing_error().has_value() || m.entries().empty();
@@ -561,14 +571,48 @@ void BrowserView::handle_list_pointer(const BrowserFrame& f, const Layout& l) {
             f.queue.enqueue(CommandId::OpenInNewTab);
         }
     }
-    if (f.inline_edit != nullptr && ptr.pressed && !contains(inline_rect_, ptr.x, ptr.y)) {
+    if (f.inline_edit != nullptr && (ptr.pressed || ptr.right_pressed) &&
+        !contains(inline_rect_, ptr.x, ptr.y)) {
         // A press outside the editor commits the shown text (as GNOME Files).
         Intent in;
         in.kind = Intent::Kind::InlineCommit;
         f.intents.push_back(in);
     }
-    if (f.inline_edit != nullptr && ptr.pressed && contains(inline_rect_, ptr.x, ptr.y)) {
+    if (f.inline_edit != nullptr && (ptr.pressed || ptr.right_pressed) &&
+        contains(inline_rect_, ptr.x, ptr.y)) {
         return; // a click inside the editor only keeps it
+    }
+    if (ptr.right_pressed && active_ == WidgetId::None && contains(l.body, ptr.x, ptr.y) &&
+        !(scrollable && contains(scroll_hit, ptr.x, ptr.y))) {
+        const std::size_t row = row_at(ptr.y, l, f);
+        if (row != kNoRow) {
+            if (!m.is_selected(row)) {
+                Intent sel;
+                sel.kind = Intent::Kind::ClickRow;
+                sel.row = row;
+                sel.mods = Modifiers::None;
+                f.intents.push_back(sel);
+            } else if (m.cursor() != row) {
+                Intent cur;
+                cur.kind = Intent::Kind::CursorTo;
+                cur.row = row;
+                f.intents.push_back(cur);
+            }
+            Intent cm;
+            cm.kind = Intent::Kind::OpenContextMenu;
+            cm.index = static_cast<std::size_t>(menu::MenuKind::ListRow);
+            cm.x = ptr.x;
+            cm.y = ptr.y;
+            f.intents.push_back(std::move(cm));
+        } else {
+            Intent cm;
+            cm.kind = Intent::Kind::OpenContextMenu;
+            cm.index = static_cast<std::size_t>(menu::MenuKind::ListBackground);
+            cm.x = ptr.x;
+            cm.y = ptr.y;
+            f.intents.push_back(std::move(cm));
+        }
+        return;
     }
     if (ptr.pressed && active_ == WidgetId::None && contains(l.body, ptr.x, ptr.y)) {
         drag_row_ = kNoRow;

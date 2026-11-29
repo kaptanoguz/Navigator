@@ -1,5 +1,5 @@
-// Pure context menu model: builders, shortcut application, pin/destructive arrangement (M1-M3),
-// and searchable filter (M4-M5) (navigator/menu.hpp).
+// Pure context menu model: builders, quick actions, shortcut application, pin/destructive
+// arrangement (M1-M3), and searchable filter (M4-M5) (navigator/menu.hpp).
 #include <algorithm>
 #include <cstddef>
 #include <cstdint>
@@ -37,19 +37,36 @@ Item make_separator() {
     return sep;
 }
 
-Item make_submenu(std::string id, std::string label_key) {
+Item make_submenu(std::string_view id, std::string_view label_key,
+                  MenuIconId icon = MenuIconId::None) {
     Item sub;
     sub.kind = Item::Kind::Submenu;
-    sub.id = std::move(id);
-    sub.label_key = std::move(label_key);
+    sub.id = std::string(id);
+    sub.label_key = std::string(label_key);
     sub.pinnable = false;
+    sub.icon = icon;
     return sub;
+}
+
+Item make_tag_item(std::string_view tag_id, std::string_view label_key, appearance::Rgba8 color) {
+    Item item;
+    item.kind = Item::Kind::TagToggle;
+    item.id = std::string("tag:").append(tag_id);
+    item.label_key = std::string(label_key);
+    item.pinnable = false;
+    item.checkable = true;
+    item.checked = false;
+    item.swatch = color;
+    item.payload = std::string(tag_id);
+    item.icon = MenuIconId::Tag;
+    return item;
 }
 
 std::optional<Item> make_cmd(const CommandRegistry& registry, const CommandContext& context,
                              CommandId id, std::uint64_t arg = 0,
-                             std::string_view label_override = {}, bool require_applicable = false,
-                             bool force_variant_id = false) {
+                             std::string_view label_override = {},
+                             MenuIconId icon = MenuIconId::None, bool checkable = false,
+                             bool require_applicable = false, bool force_variant_id = false) {
     const CommandInfo* info = registry.find(id);
     if (info == nullptr) {
         return std::nullopt;
@@ -69,12 +86,41 @@ std::optional<Item> make_cmd(const CommandRegistry& registry, const CommandConte
     item.danger = effective_danger(*info, context);
     item.enabled = true;
     item.pinnable = (item.danger != Danger::Destructive);
+    item.icon = icon;
+    item.checkable = checkable;
     return item;
+}
+
+std::optional<QuickAction> make_quick(const CommandRegistry& registry,
+                                      const CommandContext& context, CommandId id, MenuIconId icon,
+                                      std::uint64_t arg = 0, std::string_view label_override = {}) {
+    const CommandInfo* info = registry.find(id);
+    if (info == nullptr) {
+        return std::nullopt;
+    }
+    QuickAction qa;
+    qa.id = std::string(info->name);
+    if (info->arg_kind == ArgKind::Flags && arg != 0) {
+        qa.id.append("#").append(std::to_string(arg));
+    }
+    qa.command = Command{id, arg};
+    qa.label_key =
+        label_override.empty() ? std::string(info->title_key) : std::string(label_override);
+    qa.icon = icon;
+    qa.danger = effective_danger(*info, context);
+    qa.enabled = true;
+    return qa;
 }
 
 void push_if(std::vector<Item>& out, std::optional<Item> item) {
     if (item) {
         out.push_back(std::move(*item));
+    }
+}
+
+void push_quick_if(std::vector<QuickAction>& out, std::optional<QuickAction> qa) {
+    if (qa) {
+        out.push_back(std::move(*qa));
     }
 }
 
@@ -93,12 +139,126 @@ void trim_separators(std::vector<Item>& items) {
                 continue;
             }
         }
+        if (item.kind == Item::Kind::Submenu) {
+            trim_separators(item.children);
+        }
         clean.push_back(std::move(item));
     }
     while (!clean.empty() && clean.back().kind == Item::Kind::Separator) {
         clean.pop_back();
     }
     items = std::move(clean);
+}
+
+Item build_tags_submenu(const CommandRegistry& registry, const CommandContext& context) {
+    Item sub = make_submenu(kSubmenuTags, "menu.submenu.tags", MenuIconId::Tag);
+    sub.children.push_back(
+        make_tag_item("red", "menu.tag.red", appearance::Rgba8{0xE5, 0x53, 0x4B, 0xFF}));
+    sub.children.push_back(
+        make_tag_item("orange", "menu.tag.orange", appearance::Rgba8{0xF0, 0x88, 0x3E, 0xFF}));
+    sub.children.push_back(
+        make_tag_item("yellow", "menu.tag.yellow", appearance::Rgba8{0xD2, 0x99, 0x22, 0xFF}));
+    sub.children.push_back(
+        make_tag_item("green", "menu.tag.green", appearance::Rgba8{0x3F, 0xB9, 0x50, 0xFF}));
+    sub.children.push_back(
+        make_tag_item("blue", "menu.tag.blue", appearance::Rgba8{0x58, 0xA6, 0xFF, 0xFF}));
+    sub.children.push_back(
+        make_tag_item("purple", "menu.tag.purple", appearance::Rgba8{0xBC, 0x8C, 0xFF, 0xFF}));
+    sub.children.push_back(
+        make_tag_item("gray", "menu.tag.gray", appearance::Rgba8{0x8B, 0x94, 0x9E, 0xFF}));
+    push_sep_if_needed(sub.children);
+    push_if(sub.children,
+            make_cmd(registry, context, CommandId::ManageTags, 0, {}, MenuIconId::Edit));
+    push_if(sub.children,
+            make_cmd(registry, context, CommandId::ClearTagFilter, 0, {}, MenuIconId::Close));
+    return sub;
+}
+
+Item build_compress_submenu(const CommandRegistry& registry, const CommandContext& context) {
+    Item sub = make_submenu(kSubmenuCompress, "menu.submenu.compress", MenuIconId::Archive);
+    push_if(sub.children,
+            make_cmd(registry, context, CommandId::ArchiveCreateZip, 0, {}, MenuIconId::Archive));
+    push_if(sub.children, make_cmd(registry, context, CommandId::ArchiveCreateTarZst, 0, {},
+                                   MenuIconId::Archive));
+    push_if(sub.children,
+            make_cmd(registry, context, CommandId::ArchiveCreateTarGz, 0, {}, MenuIconId::Archive));
+    push_if(sub.children,
+            make_cmd(registry, context, CommandId::ArchiveCreate7z, 0, {}, MenuIconId::Archive));
+    push_sep_if_needed(sub.children);
+    push_if(sub.children, make_cmd(registry, context, CommandId::ArchiveExtractSmart, 0, {},
+                                   MenuIconId::Extract));
+    push_if(sub.children,
+            make_cmd(registry, context, CommandId::ArchiveExtractHere, 0, {}, MenuIconId::Extract));
+    return sub;
+}
+
+Item build_new_submenu(const CommandRegistry& registry, const CommandContext& context) {
+    Item sub = make_submenu(kSubmenuNew, "menu.submenu.new", MenuIconId::NewFolder);
+    push_if(sub.children,
+            make_cmd(registry, context, CommandId::NewFolder, 0, {}, MenuIconId::NewFolder));
+    push_sep_if_needed(sub.children);
+    push_if(sub.children,
+            make_cmd(registry, context, CommandId::NewFileEmpty, 0, {}, MenuIconId::NewFile));
+    push_if(sub.children,
+            make_cmd(registry, context, CommandId::NewFileText, 0, {}, MenuIconId::NewFile));
+    push_if(sub.children,
+            make_cmd(registry, context, CommandId::NewFileMarkdown, 0, {}, MenuIconId::NewFile));
+    push_if(sub.children,
+            make_cmd(registry, context, CommandId::NewFileShell, 0, {}, MenuIconId::NewFile));
+    return sub;
+}
+
+Item build_view_submenu(const CommandRegistry& registry, const CommandContext& context) {
+    Item sub = make_submenu(kSubmenuView, "menu.submenu.view", MenuIconId::View);
+    push_if(sub.children,
+            make_cmd(registry, context, CommandId::ViewModeDetails, 0, {}, MenuIconId::View, true));
+    push_if(sub.children,
+            make_cmd(registry, context, CommandId::ViewModeIcons, 0, {}, MenuIconId::View, true));
+    push_if(sub.children,
+            make_cmd(registry, context, CommandId::ViewModeList, 0, {}, MenuIconId::View, true));
+    push_if(sub.children,
+            make_cmd(registry, context, CommandId::ViewModeTree, 0, {}, MenuIconId::View, true));
+    push_if(sub.children,
+            make_cmd(registry, context, CommandId::ViewModeColumns, 0, {}, MenuIconId::View, true));
+    push_sep_if_needed(sub.children);
+    push_if(sub.children,
+            make_cmd(registry, context, CommandId::ToggleHidden, 0, {}, MenuIconId::Eye, true));
+    push_if(sub.children, make_cmd(registry, context, CommandId::ToggleFolderSizes, 0, {},
+                                   MenuIconId::DiskUsage, true));
+    push_if(sub.children, make_cmd(registry, context, CommandId::ToggleCommandBar, 0, {},
+                                   MenuIconId::View, true));
+    return sub;
+}
+
+Item build_sort_submenu(const CommandRegistry& registry, const CommandContext& context) {
+    Item sub = make_submenu(kSubmenuSort, "menu.submenu.sort", MenuIconId::Sort);
+    push_if(sub.children,
+            make_cmd(registry, context, CommandId::SortByName, 0, {}, MenuIconId::Sort, true));
+    push_if(sub.children,
+            make_cmd(registry, context, CommandId::SortBySize, 0, {}, MenuIconId::Sort, true));
+    push_if(sub.children,
+            make_cmd(registry, context, CommandId::SortByModified, 0, {}, MenuIconId::Sort, true));
+    push_if(sub.children,
+            make_cmd(registry, context, CommandId::SortByExtension, 0, {}, MenuIconId::Sort, true));
+    push_sep_if_needed(sub.children);
+    push_if(sub.children, make_cmd(registry, context, CommandId::SortToggleDirection, 0, {},
+                                   MenuIconId::Sort, true));
+    push_if(sub.children, make_cmd(registry, context, CommandId::SortToggleFoldersFirst, 0, {},
+                                   MenuIconId::Open, true));
+    return sub;
+}
+
+Item build_group_submenu(const CommandRegistry& registry, const CommandContext& context) {
+    Item sub = make_submenu(kSubmenuGroup, "menu.submenu.group", MenuIconId::Group);
+    push_if(sub.children,
+            make_cmd(registry, context, CommandId::GroupByNone, 0, {}, MenuIconId::Group, true));
+    push_if(sub.children,
+            make_cmd(registry, context, CommandId::GroupByDate, 0, {}, MenuIconId::Group, true));
+    push_if(sub.children,
+            make_cmd(registry, context, CommandId::GroupByType, 0, {}, MenuIconId::Group, true));
+    push_if(sub.children,
+            make_cmd(registry, context, CommandId::GroupBySize, 0, {}, MenuIconId::Group, true));
+    return sub;
 }
 
 void apply_shortcuts_rec(std::vector<Item>& items, ShortcutLookup lookup, void* user) {
@@ -194,101 +354,230 @@ std::vector<Item> build(MenuKind kind, const CommandRegistry& registry,
                         const CommandContext& context, const Target& target) {
     std::vector<Item> items;
     const bool cursor_folder = has(context.flags, ContextFlags::CursorOnFolder);
+    const bool has_selection = has(context.flags, ContextFlags::HasSelection);
     const bool closed_tabs = has(context.flags, ContextFlags::ClosedTabsAvailable);
 
     switch (kind) {
     case MenuKind::ListRow:
-        push_if(items, make_cmd(registry, context, CommandId::Activate));
+        push_if(items, make_cmd(registry, context, CommandId::Activate, 0, {}, MenuIconId::Open));
         if (cursor_folder) {
-            push_if(items, make_cmd(registry, context, CommandId::OpenInNewTab));
+            push_if(items, make_cmd(registry, context, CommandId::OpenInNewTab, 0, {},
+                                    MenuIconId::NewTab));
         }
-        items.push_back(make_submenu("submenu.open_with", "cmd.open_with.show"));
+        items.push_back(make_submenu(kSubmenuOpenWith, "cmd.open_with.show", MenuIconId::OpenWith));
         push_sep_if_needed(items);
-        push_if(items, make_cmd(registry, context, CommandId::Cut));
-        push_if(items, make_cmd(registry, context, CommandId::Copy));
+        push_if(items, make_cmd(registry, context, CommandId::Cut, 0, {}, MenuIconId::Cut));
+        push_if(items, make_cmd(registry, context, CommandId::Copy, 0, {}, MenuIconId::Copy));
         if (cursor_folder) {
             push_if(items, make_cmd(registry, context, CommandId::Paste, PasteArg::IntoCursorFolder,
-                                    "cmd.edit.paste.into_folder"));
+                                    "cmd.edit.paste.into_folder", MenuIconId::Paste));
         }
-        push_if(items, make_cmd(registry, context, CommandId::CopyPath));
+        push_if(items,
+                make_cmd(registry, context, CommandId::Duplicate, 0, {}, MenuIconId::Duplicate));
+        push_if(items,
+                make_cmd(registry, context, CommandId::CopyPath, 0, {}, MenuIconId::CopyPath));
         push_sep_if_needed(items);
-        push_if(items, make_cmd(registry, context, CommandId::Rename));
-        push_if(items, make_cmd(registry, context, CommandId::MoveToTrash));
+        push_if(items, make_cmd(registry, context, CommandId::Rename, 0, {}, MenuIconId::Rename));
+        if (has_selection) {
+            push_if(items, make_cmd(registry, context, CommandId::BatchRename, 0, {},
+                                    MenuIconId::BatchRename));
+            push_if(items, make_cmd(registry, context, CommandId::FolderWithSelection, 0, {},
+                                    MenuIconId::NewFolder));
+        }
+        push_if(items,
+                make_cmd(registry, context, CommandId::CreateSymlink, 0, {}, MenuIconId::Symlink));
+        push_if(items, make_cmd(registry, context, CommandId::ShelfAddSelection, 0, {},
+                                MenuIconId::Shelf));
+        items.push_back(build_tags_submenu(registry, context));
+        items.push_back(build_compress_submenu(registry, context));
+        if (!cursor_folder) {
+            push_if(items, make_cmd(registry, context, CommandId::RotateImageCw, 0, {},
+                                    MenuIconId::RotateRight));
+            push_if(items, make_cmd(registry, context, CommandId::RotateImageCcw, 0, {},
+                                    MenuIconId::RotateLeft));
+            push_if(items, make_cmd(registry, context, CommandId::SetAsWallpaper, 0, {},
+                                    MenuIconId::Wallpaper));
+        }
         push_sep_if_needed(items);
-        push_if(items, make_cmd(registry, context, CommandId::DeletePermanently));
+        push_if(items, make_cmd(registry, context, CommandId::OpenTerminalHere, 0, {},
+                                MenuIconId::Terminal));
+        push_if(items, make_cmd(registry, context, CommandId::ShowProperties, 0, {},
+                                MenuIconId::Properties));
+        push_sep_if_needed(items);
+        push_if(items,
+                make_cmd(registry, context, CommandId::MoveToTrash, 0, {}, MenuIconId::Trash));
+        push_sep_if_needed(items);
+        push_if(items, make_cmd(registry, context, CommandId::DeletePermanently, 0, {},
+                                MenuIconId::DeletePermanently));
         break;
 
     case MenuKind::ListBackground:
-        push_if(items, make_cmd(registry, context, CommandId::NewFolder));
-        push_if(items, make_cmd(registry, context, CommandId::Paste));
+        items.push_back(build_new_submenu(registry, context));
+        push_if(items,
+                make_cmd(registry, context, CommandId::NewFolder, 0, {}, MenuIconId::NewFolder));
+        push_if(items, make_cmd(registry, context, CommandId::Paste, 0, {}, MenuIconId::Paste));
+        push_if(items, make_cmd(registry, context, CommandId::PasteClipboardAsFile, 0, {},
+                                MenuIconId::NewFile));
         push_sep_if_needed(items);
-        push_if(items, make_cmd(registry, context, CommandId::SelectAll));
-        push_if(items, make_cmd(registry, context, CommandId::Refresh));
-        push_if(items, make_cmd(registry, context, CommandId::ToggleHidden));
+        items.push_back(build_view_submenu(registry, context));
+        items.push_back(build_sort_submenu(registry, context));
+        items.push_back(build_group_submenu(registry, context));
+        push_if(items, make_cmd(registry, context, CommandId::Refresh, 0, {}, MenuIconId::Refresh));
+        push_if(items,
+                make_cmd(registry, context, CommandId::SelectAll, 0, {}, MenuIconId::SelectAll));
+        push_if(items,
+                make_cmd(registry, context, CommandId::ToggleHidden, 0, {}, MenuIconId::Eye, true));
         push_if(items, make_cmd(registry, context, CommandId::CopyPath, CopyPathArg::CurrentFolder,
-                                "cmd.edit.copy_path.folder"));
+                                "cmd.edit.copy_path.folder", MenuIconId::CopyPath));
         push_sep_if_needed(items);
-        push_if(items, make_cmd(registry, context, CommandId::OpenTrash));
+        push_if(items, make_cmd(registry, context, CommandId::OpenTerminalHere, 0, {},
+                                MenuIconId::Terminal));
+        push_if(items, make_cmd(registry, context, CommandId::OpenDiskUsage, 0, {},
+                                MenuIconId::DiskUsage));
+        push_if(items, make_cmd(registry, context, CommandId::OpenOrganizer, 0, {},
+                                MenuIconId::Organizer));
+        push_if(items, make_cmd(registry, context, CommandId::ShowProperties, 0, {},
+                                MenuIconId::Properties));
+        push_if(items, make_cmd(registry, context, CommandId::OpenTrash, 0, {}, MenuIconId::Trash));
         break;
 
     case MenuKind::Tab:
-        push_if(items, make_cmd(registry, context, CommandId::NewTab, 0));
-        push_if(items, make_cmd(registry, context, CommandId::DuplicateTab, target.tab));
-        push_if(items, make_cmd(registry, context, CommandId::CloseTab, target.tab));
-        push_if(items, make_cmd(registry, context, CommandId::CloseLeftTabs, target.tab));
-        if (closed_tabs) {
-            push_if(items, make_cmd(registry, context, CommandId::ReopenClosedTab, 0));
-        }
+        push_if(items, make_cmd(registry, context, CommandId::NewTab, 0, {}, MenuIconId::NewTab));
+        push_if(items, make_cmd(registry, context, CommandId::DuplicateTab, target.tab, {},
+                                MenuIconId::Duplicate));
+        push_sep_if_needed(items);
+        push_if(items, make_cmd(registry, context, CommandId::SplitRight, 0, {}, MenuIconId::View));
+        push_if(items, make_cmd(registry, context, CommandId::SplitDown, 0, {}, MenuIconId::View));
         push_if(items, make_cmd(registry, context, CommandId::CopyPath, CopyPathArg::CurrentFolder,
-                                "cmd.edit.copy_path.folder"));
+                                "cmd.edit.copy_path.folder", MenuIconId::CopyPath));
+        push_sep_if_needed(items);
+        push_if(items, make_cmd(registry, context, CommandId::CloseTab, target.tab, {},
+                                MenuIconId::Close));
+        push_if(items, make_cmd(registry, context, CommandId::CloseLeftTabs, target.tab, {},
+                                MenuIconId::Close));
+        if (closed_tabs) {
+            push_if(items, make_cmd(registry, context, CommandId::ReopenClosedTab, 0, {},
+                                    MenuIconId::Restore));
+        }
         break;
 
     case MenuKind::TabBar:
-        push_if(items, make_cmd(registry, context, CommandId::NewTab, 0));
+        push_if(items, make_cmd(registry, context, CommandId::NewTab, 0, {}, MenuIconId::NewTab));
         if (closed_tabs) {
-            push_if(items, make_cmd(registry, context, CommandId::ReopenClosedTab, 0));
+            push_if(items, make_cmd(registry, context, CommandId::ReopenClosedTab, 0, {},
+                                    MenuIconId::Restore));
         }
-        push_if(items, make_cmd(registry, context, CommandId::SearchTabs, 0));
+        push_if(items,
+                make_cmd(registry, context, CommandId::SearchTabs, 0, {}, MenuIconId::Search));
+        push_sep_if_needed(items);
+        push_if(items, make_cmd(registry, context, CommandId::ToggleCommandBar, 0, {},
+                                MenuIconId::View, true));
         break;
 
     case MenuKind::SidebarPlace:
-        push_if(items, make_cmd(registry, context, CommandId::Activate));
-        push_if(items, make_cmd(registry, context, CommandId::OpenInNewTab));
+        push_if(items,
+                make_cmd(registry, context, CommandId::Activate, 0, "menu.open", MenuIconId::Open));
+        push_if(items, make_cmd(registry, context, CommandId::OpenInNewTab, 0,
+                                "menu.open_in_new_tab", MenuIconId::NewTab));
+        push_if(items, make_cmd(registry, context, CommandId::CopyPath, CopyPathArg::CurrentFolder,
+                                "menu.copy_path", MenuIconId::CopyPath));
+        push_sep_if_needed(items);
+        push_if(items, make_cmd(registry, context, CommandId::OpenTerminalHere, 0, {},
+                                MenuIconId::Terminal));
+        push_if(items, make_cmd(registry, context, CommandId::OpenDiskUsage, 0, {},
+                                MenuIconId::DiskUsage));
+        push_if(items,
+                make_cmd(registry, context, CommandId::UnmountVolume, 0, {}, MenuIconId::Unmount));
         break;
 
     case MenuKind::SidebarBookmark:
-        push_if(items, make_cmd(registry, context, CommandId::OpenInNewTab));
-        push_if(items, make_cmd(registry, context, CommandId::RenameBookmark, target.bookmark));
-        push_if(items, make_cmd(registry, context, CommandId::MoveBookmarkUp, target.bookmark));
-        push_if(items, make_cmd(registry, context, CommandId::MoveBookmarkDown, target.bookmark));
-        push_if(items, make_cmd(registry, context, CommandId::ToggleBookmark, target.bookmark));
+        push_if(items,
+                make_cmd(registry, context, CommandId::Activate, 0, "menu.open", MenuIconId::Open));
+        push_if(items, make_cmd(registry, context, CommandId::OpenInNewTab, 0,
+                                "menu.open_in_new_tab", MenuIconId::NewTab));
+        push_if(items, make_cmd(registry, context, CommandId::CopyPath, CopyPathArg::CurrentFolder,
+                                "menu.copy_path", MenuIconId::CopyPath));
+        push_sep_if_needed(items);
+        push_if(items, make_cmd(registry, context, CommandId::RenameBookmark, target.bookmark,
+                                "menu.rename", MenuIconId::Rename));
+        push_if(items, make_cmd(registry, context, CommandId::MoveBookmarkUp, target.bookmark,
+                                "menu.move_up", MenuIconId::Sort));
+        push_if(items, make_cmd(registry, context, CommandId::MoveBookmarkDown, target.bookmark,
+                                "menu.move_down", MenuIconId::Sort));
+        push_sep_if_needed(items);
+        push_if(items, make_cmd(registry, context, CommandId::ToggleBookmark, target.bookmark,
+                                "menu.remove_bookmark", MenuIconId::Bookmark));
         break;
 
     case MenuKind::SidebarRecents:
-        push_if(items, make_cmd(registry, context, CommandId::ClearRecents));
-        push_if(items, make_cmd(registry, context, CommandId::ToggleRecentsTracking));
+        push_if(items,
+                make_cmd(registry, context, CommandId::Activate, 0, "menu.open", MenuIconId::Open));
+        push_if(items, make_cmd(registry, context, CommandId::OpenInNewTab, 0,
+                                "menu.open_in_new_tab", MenuIconId::NewTab));
+        push_if(items, make_cmd(registry, context, CommandId::CopyPath, CopyPathArg::CurrentFolder,
+                                "menu.copy_path", MenuIconId::CopyPath));
+        push_sep_if_needed(items);
+        push_if(items, make_cmd(registry, context, CommandId::ClearRecents, 0, "menu.clear_recents",
+                                MenuIconId::Trash));
+        push_if(items, make_cmd(registry, context, CommandId::ToggleRecentsTracking, 0, {},
+                                MenuIconId::Eye, true));
         break;
 
     case MenuKind::TrashRow:
-        push_if(items, make_cmd(registry, context, CommandId::RestoreFromTrash));
+        push_if(items, make_cmd(registry, context, CommandId::RestoreFromTrash, 0, {},
+                                MenuIconId::Restore));
         push_sep_if_needed(items);
-        push_if(items, make_cmd(registry, context, CommandId::DeletePermanently));
-        push_if(items, make_cmd(registry, context, CommandId::EmptyTrash));
+        push_if(items, make_cmd(registry, context, CommandId::DeletePermanently, 0, {},
+                                MenuIconId::DeletePermanently));
+        push_if(items,
+                make_cmd(registry, context, CommandId::EmptyTrash, 0, {}, MenuIconId::Trash));
         break;
 
     case MenuKind::TrashBackground:
-        push_if(items, make_cmd(registry, context, CommandId::EmptyTrash));
+        if (has(context.flags, ContextFlags::TrashView)) {
+            push_if(items,
+                    make_cmd(registry, context, CommandId::Refresh, 0, {}, MenuIconId::Refresh));
+            push_if(items, make_cmd(registry, context, CommandId::SelectAll, 0, {},
+                                    MenuIconId::SelectAll));
+        } else {
+            push_if(items,
+                    make_cmd(registry, context, CommandId::OpenTrash, 0, {}, MenuIconId::Open));
+        }
+        push_sep_if_needed(items);
+        push_if(items,
+                make_cmd(registry, context, CommandId::EmptyTrash, 0, {}, MenuIconId::Trash));
         break;
 
     case MenuKind::Breadcrumb:
-        push_if(items, make_cmd(registry, context, CommandId::OpenInNewTab));
+        push_if(items,
+                make_cmd(registry, context, CommandId::OpenInNewTab, 0, {}, MenuIconId::NewTab));
         push_if(items, make_cmd(registry, context, CommandId::CopyPath, CopyPathArg::CurrentFolder,
-                                "cmd.edit.copy_path.folder"));
+                                "cmd.edit.copy_path.folder", MenuIconId::CopyPath));
+        push_sep_if_needed(items);
+        push_if(items, make_cmd(registry, context, CommandId::OpenTerminalHere, 0, {},
+                                MenuIconId::Terminal));
+        push_if(items, make_cmd(registry, context, CommandId::OpenDiskUsage, 0, {},
+                                MenuIconId::DiskUsage));
+        push_if(items, make_cmd(registry, context, CommandId::ToggleBookmark, 0,
+                                "menu.bookmark_folder", MenuIconId::Bookmark));
         break;
 
     case MenuKind::SidebarTag:
+        push_if(items, make_cmd(registry, context, CommandId::ManageTags, 0, {}, MenuIconId::Edit));
+        push_if(items,
+                make_cmd(registry, context, CommandId::ClearTagFilter, 0, {}, MenuIconId::Close));
+        break;
+
     case MenuKind::ShelfItem:
-        // Populated in Wave 1 (feat/gemini-context-menu).
+        push_if(items,
+                make_cmd(registry, context, CommandId::ShelfCopyHere, 0, {}, MenuIconId::Copy));
+        push_if(items,
+                make_cmd(registry, context, CommandId::ShelfMoveHere, 0, {}, MenuIconId::Cut));
+        push_if(items, make_cmd(registry, context, CommandId::ShelfCompressHere, 0, {},
+                                MenuIconId::Archive));
+        push_sep_if_needed(items);
+        push_if(items,
+                make_cmd(registry, context, CommandId::ShelfClear, 0, {}, MenuIconId::Trash));
         break;
     }
 
@@ -298,11 +587,51 @@ std::vector<Item> build(MenuKind kind, const CommandRegistry& registry,
 
 std::vector<QuickAction> build_quick_actions(MenuKind kind, const CommandRegistry& registry,
                                              const CommandContext& context, const Target& target) {
-    (void)kind;
-    (void)registry;
-    (void)context;
     (void)target;
-    return {};
+    std::vector<QuickAction> out;
+    const bool cursor_folder = has(context.flags, ContextFlags::CursorOnFolder);
+
+    switch (kind) {
+    case MenuKind::ListRow:
+        push_quick_if(out, make_quick(registry, context, CommandId::Cut, MenuIconId::Cut));
+        push_quick_if(out, make_quick(registry, context, CommandId::Copy, MenuIconId::Copy));
+        if (cursor_folder) {
+            push_quick_if(out,
+                          make_quick(registry, context, CommandId::Paste, MenuIconId::Paste,
+                                     PasteArg::IntoCursorFolder, "cmd.edit.paste.into_folder"));
+        }
+        push_quick_if(out, make_quick(registry, context, CommandId::Rename, MenuIconId::Rename));
+        push_quick_if(out,
+                      make_quick(registry, context, CommandId::Duplicate, MenuIconId::Duplicate));
+        push_quick_if(out,
+                      make_quick(registry, context, CommandId::MoveToTrash, MenuIconId::Trash));
+        push_quick_if(
+            out, make_quick(registry, context, CommandId::ShowProperties, MenuIconId::Properties));
+        break;
+
+    case MenuKind::ListBackground:
+        push_quick_if(out,
+                      make_quick(registry, context, CommandId::NewFolder, MenuIconId::NewFolder));
+        push_quick_if(out, make_quick(registry, context, CommandId::Paste, MenuIconId::Paste));
+        push_quick_if(out, make_quick(registry, context, CommandId::Refresh, MenuIconId::Refresh));
+        push_quick_if(out,
+                      make_quick(registry, context, CommandId::SelectAll, MenuIconId::SelectAll));
+        push_quick_if(
+            out, make_quick(registry, context, CommandId::OpenTerminalHere, MenuIconId::Terminal));
+        push_quick_if(
+            out, make_quick(registry, context, CommandId::ShowProperties, MenuIconId::Properties));
+        break;
+
+    case MenuKind::TrashRow:
+        push_quick_if(
+            out, make_quick(registry, context, CommandId::RestoreFromTrash, MenuIconId::Restore));
+        push_quick_if(out, make_quick(registry, context, CommandId::DeletePermanently,
+                                      MenuIconId::DeletePermanently));
+        break;
+
+    default: break;
+    }
+    return out;
 }
 
 void apply_shortcuts(std::vector<Item>& items, ShortcutLookup lookup, void* user) {

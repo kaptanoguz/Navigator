@@ -8,6 +8,7 @@
 #include <string>
 
 #include <navigator/i18n.hpp>
+#include <navigator/menu.hpp>
 
 #include "browser/browser_view.hpp"
 #include "browser/format.hpp"
@@ -378,6 +379,16 @@ void BrowserView::draw_breadcrumbs(const BrowserFrame& f, const RectF& area) {
             in.additive = true;
             f.intents.push_back(in);
         }
+        if (s.part != static_cast<std::size_t>(-1) && inside && ptr.right_pressed &&
+            active_ == WidgetId::None) {
+            Intent cm;
+            cm.kind = Intent::Kind::OpenContextMenu;
+            cm.index = static_cast<std::size_t>(menu::MenuKind::Breadcrumb);
+            cm.path = parts[s.part].path;
+            cm.x = ptr.x;
+            cm.y = ptr.y;
+            f.intents.push_back(std::move(cm));
+        }
         if (pressed || hover) {
             r.fill_rounded_rect(hit, p.px(radius::sm + 1.0F),
                                 pressed ? pal.control_pressed : pal.control_hover);
@@ -396,6 +407,15 @@ void BrowserView::draw_breadcrumbs(const BrowserFrame& f, const RectF& area) {
     // Phase 4: a click on the empty part of the bar edits the path (nav.focus_address_bar).
     const RectF empty{x, mid - (0.5F * h), std::max(area.right() - x, 0.0F), h};
     const bool in_empty = empty.w > 0.0F && contains(empty, ptr.x, ptr.y);
+    if (in_empty && ptr.right_pressed && active_ == WidgetId::None) {
+        Intent cm;
+        cm.kind = Intent::Kind::OpenContextMenu;
+        cm.index = static_cast<std::size_t>(menu::MenuKind::Breadcrumb);
+        cm.path = f.model.current_dir();
+        cm.x = ptr.x;
+        cm.y = ptr.y;
+        f.intents.push_back(std::move(cm));
+    }
     if (in_empty && ptr.pressed && active_ == WidgetId::None) {
         active_ = WidgetId::AddressField;
     }

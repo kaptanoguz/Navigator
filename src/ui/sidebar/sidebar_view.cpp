@@ -629,7 +629,8 @@ void SidebarView::draw(const SidebarFrame& f) {
         if (ptr.middle_pressed && row.item()) {
             middle_row_ = i;
         }
-        if (ptr.right_pressed && (row.item() || row.kind == SidebarRowKind::Header)) {
+        if (ptr.right_pressed && (row.item() || row.kind == SidebarRowKind::Header ||
+                                  row.kind == SidebarRowKind::Empty)) {
             Intent in;
             in.kind = Intent::Kind::SidebarMenu;
             in.row = i;

@@ -418,6 +418,7 @@ struct App::Impl {
     Path last_git_dir;
     std::vector<Path> openwith_targets;
     std::vector<openwith::Handler> openwith_handlers;
+    std::optional<Path> menu_target_path;
     bool reset_keymap_confirm = false;
     int reset_confirm_focus = 0; // 0 = Cancel (safe default), 1 = Reset
     std::string seq_status_text;
@@ -1296,10 +1297,10 @@ void App::Impl::handle_event(const SDL_Event& event) {
         const KeyChord chord =
             ui::translate_chord(event.key.key, event.key.scancode, event.key.mod);
         if (chord.key == Key::Unknown) {
-            // The Menu key has no Key value; it opens the active tab's context menu.
+            // The Menu key has no Key value; it opens the unified context menu.
             if ((event.key.key == SDLK_APPLICATION || event.key.key == SDLK_MENU) &&
                 !event.key.repeat && !view.popup_open()) {
-                view.request_tab_menu();
+                queue.enqueue(CommandId::ShowContextMenu);
             }
             break;
         }
@@ -1875,6 +1876,13 @@ void App::Impl::handle_text(std::string_view typed) {
         }
         return;
     }
+    if (phase8_overlay_open()) {
+        if (ui::TextEdit* f = text_field(); f != nullptr && f->insert(typed)) {
+            field_edited();
+            dirty = true;
+        }
+        return;
+    }
     if (ui::TextEdit* f = text_field();
         f != nullptr &&
         (file_ops->inline_edit() != nullptr || file_ops->sheet_kind() == ui::SheetKind::Conflict)) {
@@ -2145,73 +2153,68 @@ void App::Impl::sidebar_menu(std::size_t row, float x, float y) {
         return;
     }
     const ui::SidebarRow& r = sidebar_rows[row];
-    using Entry = ui::WorkspaceView::MenuEntry;
-    std::vector<Entry> entries;
-    const auto cmd_entry = [&](std::string_view key, CommandId id, std::uint64_t arg,
-                               std::string_view hint, bool enabled, bool sep) {
-        Entry e;
-        e.label = std::string(tr(key));
-        e.command = Command{id, arg};
-        e.hint_command = std::string(hint);
-        e.enabled = enabled;
-        e.separator_before = sep;
-        entries.push_back(std::move(e));
-    };
+    menu_target_path.reset();
+
     if (r.kind == ui::SidebarRowKind::Place && r.place == places::PlaceKind::Trash) {
-        cmd_entry("cmd.trash.open", CommandId::OpenTrash, 0, "trash.open", true, false);
-        cmd_entry("cmd.trash.empty", CommandId::EmptyTrash, 0, "trash.empty",
-                  trash_model && trash_model->count() > 0, false);
-        view.open_menu(keymap, std::move(entries), x, y);
+        open_context_menu_at(menu::MenuKind::TrashBackground, x, y, {});
+        return;
+    }
+    if (r.kind == ui::SidebarRowKind::Bookmark) {
+        menu::Target target;
+        target.bookmark = r.bookmark.value;
+        menu_target_path = r.path;
+        open_context_menu_at(menu::MenuKind::SidebarBookmark, x, y, target);
+        if (!r.online()) {
+            context_menu.set_item_enabled("list.activate", false);
+            context_menu.set_item_enabled("list.open_in_new_tab", false);
+        }
+        const std::size_t at = ui::sidebar_bookmark_index(sidebar_rows, row);
+        context_menu.set_item_enabled("bookmarks.move_up", at > 0);
+        context_menu.set_item_enabled("bookmarks.move_down", at + 1 < places->bookmarks().size());
+        return;
+    }
+    if (r.section == layout::SidebarSection::Recents) {
+        if (r.item()) {
+            menu_target_path = r.path;
+        }
+        open_context_menu_at(menu::MenuKind::SidebarRecents, x, y, {});
+        if (!r.item()) {
+            context_menu.remove_item("list.activate");
+            context_menu.remove_item("list.open_in_new_tab");
+            context_menu.remove_item("edit.copy_path#1");
+        } else if (!r.online()) {
+            context_menu.set_item_enabled("list.activate", false);
+            context_menu.set_item_enabled("list.open_in_new_tab", false);
+        }
+        context_menu.set_item_enabled("recents.clear", !places->recents().empty());
+        const bool tracking = places->recents().options().enabled;
+        context_menu.set_item_checked("recents.toggle_tracking", tracking);
+        context_menu.set_item_label("recents.toggle_tracking",
+                                    tr(tracking ? "menu.stop_tracking" : "menu.resume_tracking"));
+        return;
+    }
+    if (r.kind == ui::SidebarRowKind::Header || r.kind == ui::SidebarRowKind::Empty) {
+        if (r.section == layout::SidebarSection::Bookmarks) {
+            const Path cur = workspace->active_model().current_dir();
+            if (!cur.empty()) {
+                menu_target_path = cur;
+                open_context_menu_at(menu::MenuKind::Breadcrumb, x, y, {});
+            }
+        }
         return;
     }
     if (r.item()) {
-        const bool online = r.online();
-        const auto open_entry = [&](std::string_view key, bool new_tab, std::string_view hint) {
-            Entry e;
-            e.label = std::string(tr(key));
-            ui::Intent in;
-            in.kind = ui::Intent::Kind::OpenPath;
-            in.path = r.path;
-            in.additive = new_tab;
-            e.intent = in;
-            e.enabled = online;
-            e.hint_command = std::string(hint);
-            entries.push_back(std::move(e));
-        };
-        open_entry("menu.open", false, "");
-        open_entry("menu.open_in_new_tab", true, "list.open_in_new_tab");
-        Entry copy;
-        copy.label = std::string(tr("menu.copy_path"));
-        ui::Intent in;
-        in.kind = ui::Intent::Kind::CopyText;
-        in.text = ui::copy_path_text(std::vector<Path>{r.path});
-        copy.intent = in;
-        entries.push_back(std::move(copy));
-    }
-    if (r.kind == ui::SidebarRowKind::Bookmark) {
-        const std::size_t at = ui::sidebar_bookmark_index(sidebar_rows, row);
-        const std::uint64_t id = r.bookmark.value;
-        cmd_entry("menu.rename", CommandId::RenameBookmark, id, "bookmarks.rename", true, true);
-        cmd_entry("menu.move_up", CommandId::MoveBookmarkUp, id, "bookmarks.move_up", at > 0,
-                  false);
-        cmd_entry("menu.move_down", CommandId::MoveBookmarkDown, id, "bookmarks.move_down",
-                  at + 1 < places->bookmarks().size(), false);
-        cmd_entry("menu.remove_bookmark", CommandId::ToggleBookmark, id, "", true, true);
-    }
-    if (r.section == layout::SidebarSection::Recents &&
-        (r.kind == ui::SidebarRowKind::Recent || r.kind == ui::SidebarRowKind::Header)) {
-        cmd_entry("menu.clear_recents", CommandId::ClearRecents, 0, "recents.clear",
-                  !places->recents().empty(), r.item());
-        cmd_entry(places->recents().options().enabled ? "menu.stop_tracking"
-                                                      : "menu.resume_tracking",
-                  CommandId::ToggleRecentsTracking, 0, "recents.toggle_tracking", true, false);
-    }
-    if (r.kind == ui::SidebarRowKind::Header && r.section == layout::SidebarSection::Bookmarks) {
-        cmd_entry("menu.bookmark_folder", CommandId::ToggleBookmark, 0, "bookmarks.toggle", true,
-                  false);
-    }
-    if (!entries.empty()) {
-        view.open_menu(keymap, std::move(entries), x, y);
+        menu_target_path = r.path;
+        open_context_menu_at(menu::MenuKind::SidebarPlace, x, y, {});
+        if (!r.online()) {
+            context_menu.set_item_enabled("list.activate", false);
+            context_menu.set_item_enabled("list.open_in_new_tab", false);
+            context_menu.set_item_enabled("file.open_terminal_here", false);
+            context_menu.set_item_enabled("tools.disk_usage", false);
+        }
+        if (!(r.removable || r.network)) {
+            context_menu.remove_item("volume.unmount");
+        }
     }
 }
 
@@ -2656,6 +2659,36 @@ void App::Impl::execute(const Command& command) {
         persist_view_change(m);
         return;
     }
+    case CommandId::SortByName:
+    case CommandId::SortBySize:
+    case CommandId::SortByModified:
+    case CommandId::SortByExtension: {
+        ui::BrowserModel& m = workspace->active_model();
+        const fs::SortKey key = command.id == CommandId::SortByName       ? fs::SortKey::Name
+                                : command.id == CommandId::SortBySize     ? fs::SortKey::Size
+                                : command.id == CommandId::SortByModified ? fs::SortKey::Modified
+                                                                          : fs::SortKey::Extension;
+        m.sort_by(key);
+        persist_view_change(m);
+        return;
+    }
+    case CommandId::SortToggleDirection:
+    case CommandId::SortToggleFoldersFirst: {
+        ui::BrowserModel& m = workspace->active_model();
+        view::ViewSettings vs = m.view_settings();
+        if (command.id == CommandId::SortToggleDirection) {
+            vs.sort.descending = !vs.sort.descending;
+        } else {
+            vs.sort.folders_first = !vs.sort.folders_first;
+        }
+        m.apply_view_settings(vs, m.view_scope(), m.view_rule_path());
+        persist_view_change(m);
+        return;
+    }
+    case CommandId::ToggleCommandBar:
+        appearance_settings.show_command_bar = !appearance_settings.show_command_bar;
+        appearance_dirty = true;
+        return;
     case CommandId::FocusAddressBar:
         focus_sidebar(false);
         view.open_address_bar(*workspace, home, now_ms());
@@ -3137,26 +3170,23 @@ void App::Impl::file_command(const Command& command) {
         return;
     case CommandId::ShowContextMenu:
         if (!file_ops->sheet_open() && text_field() == nullptr && !filter_focused()) {
+            const float ax = std::max(40.0F, window_w * 0.35F);
+            const float ay = std::max(80.0F, window_h * 0.30F);
+            if (!in_trash && sidebar_focus && sidebar_row < sidebar_rows.size()) {
+                sidebar_menu(sidebar_row, ax, ay);
+                return;
+            }
+            menu_target_path.reset();
             menu::Target target;
             menu::MenuKind kind = menu::MenuKind::ListBackground;
             if (in_trash) {
                 kind = trash_model->selected_or_cursor().empty() ? menu::MenuKind::TrashBackground
                                                                  : menu::MenuKind::TrashRow;
-            } else if (sidebar_focus && sidebar_row < sidebar_rows.size()) {
-                const ui::SidebarRow& sr = sidebar_rows[sidebar_row];
-                if (sr.kind == ui::SidebarRowKind::Bookmark) {
-                    kind = menu::MenuKind::SidebarBookmark;
-                    target.bookmark = sr.bookmark.value;
-                } else {
-                    kind = menu::MenuKind::SidebarPlace;
-                }
             } else {
                 const ui::BrowserModel& m = workspace->active_model();
                 kind = (m.cursor_entry() != nullptr) ? menu::MenuKind::ListRow
                                                      : menu::MenuKind::ListBackground;
             }
-            const float ax = std::max(40.0F, window_w * 0.35F);
-            const float ay = std::max(80.0F, window_h * 0.30F);
             open_context_menu_at(kind, ax, ay, target);
         }
         return;
@@ -3332,6 +3362,8 @@ void App::Impl::open_context_menu_at(menu::MenuKind kind, float x, float y,
     const CommandContext ctx = capture_context();
     seq_matcher.reset();
     seq_status_text.clear();
+    view.close_popup();
+    view.close_address_bar();
     palette_overlay.close();
     keymap_settings.close();
     openwith_overlay.close();
@@ -3340,11 +3372,15 @@ void App::Impl::open_context_menu_at(menu::MenuKind kind, float x, float y,
     openwith_handlers.clear();
     const bool in_trash = workspace && trash_tabs.contains(workspace->active_tab().value);
     if (kind == menu::MenuKind::ListRow && !in_trash) {
-        const ui::FileTarget ft = file_target();
-        if (!ft.selected.empty()) {
-            openwith_targets = ft.selected;
-        } else if (!ft.cursor.empty()) {
-            openwith_targets.push_back(ft.cursor);
+        if (menu_target_path.has_value()) {
+            openwith_targets.push_back(*menu_target_path);
+        } else {
+            const ui::FileTarget ft = file_target();
+            if (!ft.selected.empty()) {
+                openwith_targets = ft.selected;
+            } else if (!ft.cursor.empty()) {
+                openwith_targets.push_back(ft.cursor);
+            }
         }
     }
     context_menu.open(kind, registry, keymap, ctx, target, menu_pins, x, y,
@@ -3356,6 +3392,55 @@ void App::Impl::open_context_menu_at(menu::MenuKind kind, float x, float y,
             }
         }
         context_menu.set_open_with_handlers(openwith_handlers);
+
+        const std::string fname = fs::fold_name(openwith_targets.front().filename().string());
+        const bool is_arch = archive::is_archive_name(openwith_targets.front().filename().native());
+        if (!is_arch) {
+            context_menu.remove_item("archive.extract_here");
+            context_menu.remove_item("archive.extract_smart");
+        }
+        const bool is_img = fname.ends_with(".png") || fname.ends_with(".jpg") ||
+                            fname.ends_with(".jpeg") || fname.ends_with(".webp") ||
+                            fname.ends_with(".bmp") || fname.ends_with(".gif");
+        if (!is_img) {
+            context_menu.remove_item("file.rotate_cw");
+            context_menu.remove_item("file.rotate_ccw");
+            context_menu.remove_item("file.set_wallpaper");
+        }
+    }
+
+    if (kind == menu::MenuKind::ListBackground && workspace) {
+        const ui::BrowserModel& m = workspace->active_model();
+        context_menu.set_item_checked("view.mode_details",
+                                      m.view_mode() == view::ViewMode::Details);
+        context_menu.set_item_checked("view.mode_icons", m.view_mode() == view::ViewMode::Icons);
+        context_menu.set_item_checked("view.mode_list", m.view_mode() == view::ViewMode::List);
+        context_menu.set_item_checked("view.mode_tree", m.view_mode() == view::ViewMode::Tree);
+        context_menu.set_item_checked("view.mode_columns",
+                                      m.view_mode() == view::ViewMode::Columns);
+        context_menu.set_item_checked("view.toggle_hidden", m.show_hidden());
+        context_menu.set_item_checked("view.toggle_command_bar",
+                                      appearance_settings.show_command_bar);
+        context_menu.set_item_checked("view.sort_name", m.sort().key == fs::SortKey::Name);
+        context_menu.set_item_checked("view.sort_size", m.sort().key == fs::SortKey::Size);
+        context_menu.set_item_checked("view.sort_modified", m.sort().key == fs::SortKey::Modified);
+        context_menu.set_item_checked("view.sort_type", m.sort().key == fs::SortKey::Extension);
+        context_menu.set_item_checked("view.sort_reverse", m.sort().descending);
+        context_menu.set_item_checked("view.sort_folders_first", m.sort().folders_first);
+        context_menu.set_item_checked("view.group_none", m.group_by() == view::GroupBy::None);
+        context_menu.set_item_checked("view.group_date", m.group_by() == view::GroupBy::Date);
+        context_menu.set_item_checked("view.group_type", m.group_by() == view::GroupBy::Type);
+        context_menu.set_item_checked("view.group_size", m.group_by() == view::GroupBy::Size);
+    } else if (kind == menu::MenuKind::TabBar) {
+        context_menu.set_item_checked("view.toggle_command_bar",
+                                      appearance_settings.show_command_bar);
+    } else if (kind == menu::MenuKind::Tab && workspace) {
+        const layout::Layout& lay = workspace->layout();
+        const auto loc = lay.find_tab(layout::TabId{static_cast<std::uint32_t>(target.tab)});
+        context_menu.set_item_enabled("tab.close", lay.tab_count() > 1);
+        context_menu.set_item_enabled("tab.close_left", loc.has_value() && loc->index > 0);
+    } else if (kind == menu::MenuKind::TrashRow || kind == menu::MenuKind::TrashBackground) {
+        context_menu.set_item_enabled("trash.empty", trash_model && trash_model->count() > 0);
     }
 }
 
@@ -3417,9 +3502,7 @@ void App::Impl::apply_palette_action(const ui::PaletteAction& act) {
 }
 
 void App::Impl::apply_menu_action(const ui::MenuAction& act) {
-    if (act.kind == ui::MenuAction::Kind::Command) {
-        queue.enqueue(act.command);
-    } else if (act.kind == ui::MenuAction::Kind::TogglePin) {
+    if (act.kind == ui::MenuAction::Kind::TogglePin) {
         if (menu_pins.contains(act.pin_id)) {
             (void)menu_pins.unpin(act.pin_id);
         } else {
@@ -3427,13 +3510,78 @@ void App::Impl::apply_menu_action(const ui::MenuAction& act) {
         }
         pins_dirty = true;
         context_menu.reapply_pins(menu_pins);
-    } else if (act.kind == ui::MenuAction::Kind::OpenWith) {
+        return;
+    }
+    const std::optional<Path> path_override = std::exchange(menu_target_path, std::nullopt);
+    if (act.kind == ui::MenuAction::Kind::ToggleTag) {
+        ui::Intent in;
+        in.kind = ui::Intent::Kind::ToggleTagOnSelection;
+        in.text = act.tag_id;
+        intents.push_back(std::move(in));
+        return;
+    }
+    if (act.kind == ui::MenuAction::Kind::OpenWith) {
         for (const openwith::Handler& h : openwith_handlers) {
             if (h.desktop_id == act.handler_id) {
                 launch_openwith_handler(h, openwith_targets, {}, false);
                 break;
             }
         }
+        return;
+    }
+    if (act.kind == ui::MenuAction::Kind::Command) {
+        if (path_override.has_value()) {
+            switch (act.command.id) {
+            case CommandId::Activate:
+                if (std::filesystem::is_directory(*path_override)) {
+                    leave_trash_view();
+                    workspace->navigate_active(*path_override);
+                } else if (launcher != nullptr) {
+                    (void)platform::open_with_default(*path_override, *launcher);
+                }
+                return;
+            case CommandId::OpenInNewTab: (void)workspace->open_tab(*path_override, false); return;
+            case CommandId::CopyPath: {
+                const std::string copied_path =
+                    ui::copy_path_text(std::vector<Path>{*path_override});
+                set_clipboard(copied_path);
+                toast(ui::substitute(tr("copy.copied_one"), "path", copied_path));
+                return;
+            }
+            case CommandId::OpenTerminalHere: {
+                const Path dir = std::filesystem::is_directory(*path_override)
+                                     ? *path_override
+                                     : path_override->parent_path();
+                const Result<void> res = launcher ? platform::open_terminal(dir, *launcher)
+                                                  : platform::open_terminal(dir);
+                if (!res) {
+                    toast(std::string(tr("notice.terminal_failed")), true);
+                }
+                return;
+            }
+            case CommandId::ToggleBookmark:
+                if (act.command.arg == 0) {
+                    const auto now = std::chrono::time_point_cast<std::chrono::nanoseconds>(
+                        std::chrono::system_clock::now());
+                    const std::string name = places::default_label(*path_override);
+                    switch (places->toggle_bookmark(*path_override, now)) {
+                    case ui::PlacesModel::Toggled::Added:
+                        toast(ui::substitute(tr("bookmarks.added"), "name", name));
+                        break;
+                    case ui::PlacesModel::Toggled::Removed:
+                        toast(ui::substitute(tr("bookmarks.removed"), "name", name));
+                        break;
+                    case ui::PlacesModel::Toggled::Failed:
+                        toast(ui::substitute(tr("bookmarks.add_failed"), "name", name), true);
+                        break;
+                    }
+                    return;
+                }
+                break;
+            default: break;
+            }
+        }
+        queue.enqueue(act.command);
     }
 }
 
@@ -3858,6 +4006,23 @@ void App::Impl::apply_intents() {
             break;
         }
         case Kind::SidebarMenu: sidebar_menu(in.row, in.x, in.y); break;
+        case Kind::OpenContextMenu: {
+            if (in.pane.valid() && in.pane != workspace->active_pane()) {
+                workspace->activate_pane(in.pane);
+            }
+            focus_sidebar(false);
+            const auto kind = static_cast<menu::MenuKind>(in.index);
+            menu::Target target;
+            menu_target_path.reset();
+            if (kind == menu::MenuKind::Tab) {
+                target.tab = in.tab;
+            } else if (!in.path.empty() &&
+                       (kind == menu::MenuKind::Breadcrumb || kind == menu::MenuKind::ListRow)) {
+                menu_target_path = in.path;
+            }
+            open_context_menu_at(kind, in.x, in.y, target);
+            break;
+        }
         case Kind::SidebarFocusRow:
             sidebar_row = in.row;
             focus_sidebar(true);
@@ -4352,6 +4517,21 @@ void App::Impl::draw_frame(double t_ms, double dt_ms) {
     int h = 0;
     SDL_GetRenderOutputSize(sdl_renderer.get(), &w, &h);
 
+    // Right-clicking outside an open context menu dismisses it immediately so the new right-click
+    // opens the target's context menu in a single click.
+    if (context_menu.is_open() && pointer.right_pressed &&
+        !context_menu.hit_test(pointer.x, pointer.y)) {
+        context_menu.close();
+        menu_target_path.reset();
+    }
+    const bool overlay_open =
+        phase8_overlay_open() || batch_rename_overlay.is_open() || content_search_overlay.open();
+    ui::PointerInput masked;
+    masked.x = -1.0e6F;
+    masked.y = -1.0e6F;
+    masked.released = pointer.released;
+    masked.mods = pointer.mods;
+
     const float fade = fade_progress(t_ms);
     if (fade >= 1.0F) {
         fade_start_ms = -1.0;
@@ -4373,7 +4553,7 @@ void App::Impl::draw_frame(double t_ms, double dt_ms) {
         .theme = theme,
         .workspace = *workspace,
         .keymap = keymap,
-        .pointer = pointer,
+        .pointer = overlay_open ? masked : pointer,
         .queue = queue,
         .intents = intents,
         .width = static_cast<float>(w),
@@ -4394,10 +4574,10 @@ void App::Impl::draw_frame(double t_ms, double dt_ms) {
         .content = {},
         .bookmarks = &places->bookmarks(),
         .sidebar_visible = false,
-        .list_keyboard =
-            ui::keyboard_owner(view.popup_open(), view.address_open() || sidebar.renaming(),
-                               sidebar_focus) == ui::KeyboardOwner::List &&
-            !filter_focused(),
+        .list_keyboard = ui::keyboard_owner(view.popup_open() || overlay_open,
+                                            view.address_open() || sidebar.renaming(),
+                                            sidebar_focus) == ui::KeyboardOwner::List &&
+                         !filter_focused(),
         .draw_sidebar = {},
         .draw_sidebar_overlay = {},
         .filter_focus = filter_focused() && focused ? workspace->active_tab() : layout::TabId{},
@@ -4442,12 +4622,7 @@ void App::Impl::draw_frame(double t_ms, double dt_ms) {
     }
     // The theme switch lives in the full sidebar's top bar; icon-only leaves it in the strip.
     frame.sidebar_visible = sidebar_shown && !sidebar_icon_only;
-    ui::PointerInput masked;
-    masked.x = -1.0e6F;
-    masked.y = -1.0e6F;
-    masked.released = pointer.released;
-    masked.mods = pointer.mods;
-    const bool popup = view.popup_open();
+    const bool popup = view.popup_open() || overlay_open;
     const ui::SidebarFrame sf{
         .painter = painter,
         .palette = pal,

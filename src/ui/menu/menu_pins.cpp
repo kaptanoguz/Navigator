@@ -22,7 +22,7 @@ constexpr int kPinsVersion = 1;
     if (id.empty()) {
         return true;
     }
-    if (id.starts_with("submenu.") || id.starts_with("open_with:")) {
+    if (id.starts_with("submenu.") || id.starts_with("open_with:") || id.starts_with("tag:")) {
         return true;
     }
     return id == "file.delete_permanently" || id == "trash.empty" || id == "layout.delete" ||
