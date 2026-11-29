@@ -83,6 +83,7 @@ void BrowserModel::suspend() {
         flat_->query_due.reset();
     }
     worker_.reset();
+    folder_size_worker_.reset();
     tree_.suspend();
     if (listing_job_out_) {
         listing_job_out_ = false;
@@ -104,6 +105,9 @@ void BrowserModel::resume() {
         request(d.kind, std::move(d.target), /*fold=*/false);
     } else if (loaded_) {
         request(NavKind::Relist, here());
+        if (show_folder_sizes_) {
+            schedule_folder_sizes();
+        }
     }
     if (flat_) {
         if (flat_->request.index) {
@@ -165,6 +169,10 @@ void BrowserModel::copy_from(const BrowserModel& other) {
     column_order_ = other.column_order_;
     view_scope_ = other.view_scope_;
     view_rule_path_ = other.view_rule_path_;
+    tag_store_ = other.tag_store_;
+    seen_tag_revision_ = other.seen_tag_revision_;
+    show_folder_sizes_ = other.show_folder_sizes_;
+    folder_sizes_ = other.folder_sizes_;
     ++listing_version_;
     compile_query();
     {
@@ -263,9 +271,37 @@ bool BrowserModel::frame_start() {
         return false; // suspended
     }
     changed = apply_search_results() || changed;
+    if (tag_store_ != nullptr && tag_store_->revision() != seen_tag_revision_) {
+        seen_tag_revision_ = tag_store_->revision();
+        if (!tag_filter_.empty()) {
+            query_changed(false);
+        } else {
+            ++content_serial_;
+        }
+        changed = true;
+    }
+    if (folder_size_worker_) {
+        bool size_arrived = false;
+        for (FolderSizeResult& res : folder_size_worker_->take()) {
+            if (res.generation == folder_size_gen_) {
+                folder_sizes_[res.folder.lexically_normal().string()] = res.bytes;
+                size_arrived = true;
+            }
+        }
+        if (size_arrived) {
+            if (selected_count_ > 0) {
+                recount();
+            }
+            ++content_serial_;
+            changed = true;
+        }
+    }
     if (tree_.poll()) {
         if (view_mode_ == view::ViewMode::Tree) {
             rebuild_tree();
+            if (show_folder_sizes_) {
+                schedule_folder_sizes();
+            }
         }
         ++content_serial_;
         changed = true;
@@ -576,6 +612,13 @@ void BrowserModel::commit(Pending& pending, ListingResult& result) {
     }
 
     current_.dir = pending.target.dir;
+    if (!relist || pending.kind == NavKind::Refresh) {
+        folder_sizes_.clear();
+        ++folder_size_gen_;
+        if (folder_size_worker_) {
+            folder_size_worker_->cancel();
+        }
+    }
     if (current_.dir != tree_root_dir_) {
         tree_.reset();
         tree_cursor_ = kNoRow;
@@ -678,6 +721,9 @@ void BrowserModel::commit(Pending& pending, ListingResult& result) {
     if (view_mode_ == view::ViewMode::Tree) {
         rebuild_tree();
     }
+    if (show_folder_sizes_) {
+        schedule_folder_sizes();
+    }
     ++content_serial_;
     ++cursor_serial_;
 }
@@ -770,7 +816,11 @@ void BrowserModel::escape() {
     case ListEscape::ClearSelection: clear_selection(); return;
     case ListEscape::LeaveFlatten: leave_flatten(); return;
     case ListEscape::ClearFilter: clear_filter(); return;
-    case ListEscape::Nothing: return;
+    case ListEscape::Nothing:
+        if (!tag_filter_.empty()) {
+            clear_tag_filter();
+        }
+        return;
     }
 }
 
@@ -812,6 +862,10 @@ void BrowserModel::recount() {
             const fs::DirEntry& e = row_entry(i);
             if (!fs::is_directory_like(e)) {
                 selected_bytes_ += e.size;
+            } else if (show_folder_sizes_) {
+                if (const auto fsz = folder_size(i); fsz.has_value()) {
+                    selected_bytes_ += *fsz;
+                }
             }
         }
     }
@@ -834,7 +888,11 @@ void BrowserModel::select_only(std::size_t row) {
         flag(row) = 1;
         selected_count_ = 1;
         const fs::DirEntry& e = row_entry(row);
-        selected_bytes_ = fs::is_directory_like(e) ? 0 : e.size;
+        if (!fs::is_directory_like(e)) {
+            selected_bytes_ = e.size;
+        } else if (show_folder_sizes_) {
+            selected_bytes_ = folder_size(row).value_or(0);
+        }
     }
 }
 
@@ -1201,6 +1259,8 @@ bool BrowserModel::execute(const Command& command) {
     case CommandId::ArchiveExtractHere:
     case CommandId::ReloadPlugins:
     case CommandId::UnmountVolume:
+    case CommandId::ClearTagFilter: clear_tag_filter(); return true;
+    case CommandId::ToggleFolderSizes: toggle_folder_sizes(); return true;
     // Phase 12 (v0.2.0): shell-level commands.
     case CommandId::Duplicate:
     case CommandId::NewFileEmpty:
@@ -1220,7 +1280,6 @@ bool BrowserModel::execute(const Command& command) {
     case CommandId::ArchiveCreateTarGz:
     case CommandId::ArchiveCreate7z:
     case CommandId::ManageTags:
-    case CommandId::ClearTagFilter:
     case CommandId::ToggleShelf:
     case CommandId::ShelfAddSelection:
     case CommandId::ShelfCopyHere:
@@ -1228,7 +1287,6 @@ bool BrowserModel::execute(const Command& command) {
     case CommandId::ShelfCompressHere:
     case CommandId::ShelfClear:
     case CommandId::OpenDiskUsage:
-    case CommandId::ToggleFolderSizes:
     case CommandId::OpenOrganizer:
     case CommandId::OpenSpeedTest:
     case CommandId::SortByName:
@@ -1416,11 +1474,18 @@ bool BrowserModel::apply_change(const WatchChange& change) {
     }
     case WatchChange::Kind::Remove: {
         track_hidden(change.name, false);
+        folder_sizes_.erase((current_.dir / change.name).lexically_normal().string());
         (void)take(change.name);
         return true;
     }
     case WatchChange::Kind::Rename: {
         track_hidden(change.old_name, false);
+        const std::string old_key = (current_.dir / change.old_name).lexically_normal().string();
+        if (const auto sz_it = folder_sizes_.find(old_key); sz_it != folder_sizes_.end()) {
+            const std::uint64_t cached_sz = sz_it->second;
+            folder_sizes_.erase(sz_it);
+            folder_sizes_[(current_.dir / change.name).lexically_normal().string()] = cached_sz;
+        }
         const std::size_t old_src = find(change.old_name);
         std::optional<fs::DirEntry> entry = change.entry;
         if (!entry && old_src != kNoRow) {
@@ -1523,6 +1588,9 @@ bool BrowserModel::apply_watch_batch(const WatchBatch& batch) {
                 }
                 recount();
             }
+            if (show_folder_sizes_) {
+                schedule_folder_sizes();
+            }
             ++content_serial_;
         }
     }
@@ -1620,6 +1688,9 @@ void BrowserModel::set_view_mode(view::ViewMode mode) {
     view_mode_ = mode;
     if (view_mode_ == view::ViewMode::Tree) {
         rebuild_tree();
+        if (show_folder_sizes_) {
+            schedule_folder_sizes();
+        }
     } else if (tree_cursor_ < tree_.rows().size()) {
         // Carry cursor back to the corresponding depth-0 row when leaving Tree.
         std::size_t idx = tree_cursor_;
@@ -1706,6 +1777,9 @@ void BrowserModel::set_tree_cursor(std::size_t idx) {
 void BrowserModel::tree_toggle(const Path& dir) {
     if (tree_.toggle(dir, sort_, show_hidden_)) {
         rebuild_tree();
+        if (show_folder_sizes_) {
+            schedule_folder_sizes();
+        }
         ++content_serial_;
     }
 }
@@ -1725,6 +1799,9 @@ void BrowserModel::tree_expand_cursor() {
     if (!row.expanded) {
         if (tree_.expand(row.full_path, sort_, show_hidden_)) {
             rebuild_tree();
+            if (show_folder_sizes_) {
+                schedule_folder_sizes();
+            }
             ++content_serial_;
         }
     } else if (tree_cursor_ + 1 < tr.size() && tr[tree_cursor_ + 1].parent_index == tree_cursor_) {
@@ -1756,6 +1833,145 @@ void BrowserModel::tree_collapse_all() {
         rebuild_tree();
         ++content_serial_;
     }
+}
+
+// ---------------------------------------------------------------------------------------------
+// Phase 12 (v0.2.0): Color tags & on-demand recursive folder sizes
+// ---------------------------------------------------------------------------------------------
+
+void BrowserModel::set_tag_store(const tags::TagStore* store) {
+    if (tag_store_ == store) {
+        return;
+    }
+    tag_store_ = store;
+    seen_tag_revision_ = tag_store_ != nullptr ? tag_store_->revision() : 0;
+    if (!tag_filter_.empty()) {
+        query_changed(false);
+    } else {
+        ++content_serial_;
+    }
+}
+
+void BrowserModel::set_tag_filter(std::string_view tag_id) {
+    if (tag_filter_ == tag_id) {
+        return;
+    }
+    tag_filter_.assign(tag_id);
+    query_changed(false);
+}
+
+void BrowserModel::clear_tag_filter() {
+    if (tag_filter_.empty()) {
+        return;
+    }
+    tag_filter_.clear();
+    query_changed(false);
+}
+
+std::vector<tags::TagDef> BrowserModel::row_tags(std::size_t row) const {
+    if (tag_store_ == nullptr || row >= row_count()) {
+        return {};
+    }
+    return tag_store_->tags_for(row_path(row));
+}
+
+std::vector<tags::TagDef> BrowserModel::path_tags(const Path& path) const {
+    if (tag_store_ == nullptr || path.empty()) {
+        return {};
+    }
+    return tag_store_->tags_for(path);
+}
+
+void BrowserModel::set_show_folder_sizes(bool on) {
+    if (show_folder_sizes_ == on) {
+        return;
+    }
+    show_folder_sizes_ = on;
+    if (show_folder_sizes_) {
+        if (loaded_ && !suspended_) {
+            schedule_folder_sizes();
+        }
+    } else {
+        ++folder_size_gen_;
+        if (folder_size_worker_) {
+            folder_size_worker_->cancel();
+        }
+        folder_sizes_.clear();
+    }
+    if (selected_count_ > 0) {
+        recount();
+    }
+    ++content_serial_;
+}
+
+void BrowserModel::toggle_folder_sizes() { set_show_folder_sizes(!show_folder_sizes_); }
+
+std::optional<std::uint64_t> BrowserModel::folder_size(std::size_t row) const {
+    if (!show_folder_sizes_ || row >= row_count()) {
+        return std::nullopt;
+    }
+    const fs::DirEntry& e = row_entry(row);
+    if (!fs::is_directory_like(e)) {
+        return std::nullopt;
+    }
+    return folder_size_for_path(row_path(row));
+}
+
+std::optional<std::uint64_t> BrowserModel::folder_size_for_path(const Path& dir) const {
+    if (!show_folder_sizes_ || dir.empty()) {
+        return std::nullopt;
+    }
+    const auto it = folder_sizes_.find(dir.lexically_normal().string());
+    if (it == folder_sizes_.end()) {
+        return std::nullopt;
+    }
+    return it->second;
+}
+
+bool BrowserModel::folder_sizes_busy() const noexcept {
+    return show_folder_sizes_ && folder_size_worker_ && folder_size_worker_->busy();
+}
+
+bool BrowserModel::wait_folder_sizes(std::chrono::milliseconds timeout) {
+    if (!folder_size_worker_) {
+        return true;
+    }
+    return folder_size_worker_->wait_idle(timeout);
+}
+
+void BrowserModel::schedule_folder_sizes() {
+    if (!show_folder_sizes_ || !loaded_ || suspended_) {
+        return;
+    }
+    std::vector<Path> missing;
+    std::unordered_set<std::string> queued;
+    const auto enqueue = [&](const Path& dir) {
+        const Path norm = dir.lexically_normal();
+        const std::string key = norm.string();
+        if (key.empty() || folder_sizes_.contains(key) || !queued.insert(key).second) {
+            return;
+        }
+        missing.push_back(norm);
+    };
+    for (const fs::DirEntry& e : entries_) {
+        if (fs::is_directory_like(e) && !e.metadata_error) {
+            enqueue(current_.dir / e.name);
+        }
+    }
+    if (view_mode_ == view::ViewMode::Tree) {
+        for (const TreeRow& tr_row : tree_.rows()) {
+            if (fs::is_directory_like(tr_row.entry) && !tr_row.entry.metadata_error) {
+                enqueue(tr_row.full_path);
+            }
+        }
+    }
+    if (missing.empty()) {
+        return;
+    }
+    if (!folder_size_worker_) {
+        folder_size_worker_ = std::make_unique<FolderSizeWorker>(options_.wake);
+    }
+    folder_size_worker_->request(++folder_size_gen_, std::move(missing));
 }
 
 } // namespace navigator::ui

@@ -81,7 +81,7 @@ std::string volume_label(const VolumeInfo& volume) {
 std::vector<SidebarRow> build_sidebar_rows(const PlacesModel& model,
                                            const layout::SidebarState& state,
                                            const Path& active_folder, std::size_t max_recents,
-                                           const SidebarTrash& trash) {
+                                           const SidebarTrash& trash, const SidebarTags& tags) {
     std::vector<SidebarRow> rows;
     const std::vector<VolumeInfo>& volumes = model.volumes();
 
@@ -248,8 +248,42 @@ std::vector<SidebarRow> build_sidebar_rows(const PlacesModel& model,
         }
     }
 
-    // Highlight the deepest visible row containing the active folder.
-    if (!active_folder.empty()) {
+    // Tags (Phase 12 v0.2.0).
+    if (tags.store != nullptr) {
+        const Span<const tags::TagDef> defs = tags.store->definitions();
+        SidebarRow h;
+        h.kind = SidebarRowKind::Header;
+        h.is_tags_section = true;
+        h.label = std::string(tr("sidebar.tags"));
+        h.collapsed = tags.collapsed;
+        h.count = defs.size();
+        rows.push_back(std::move(h));
+        if (!tags.collapsed) {
+            if (defs.empty()) {
+                SidebarRow e;
+                e.kind = SidebarRowKind::Empty;
+                e.is_tags_section = true;
+                e.label = std::string(tr("sidebar.tags_empty"));
+                rows.push_back(std::move(e));
+            } else {
+                for (const tags::TagDef& td : defs) {
+                    SidebarRow r;
+                    r.kind = SidebarRowKind::Tag;
+                    r.is_tags_section = true;
+                    r.tag_id = td.id;
+                    r.tag_color = td.color;
+                    r.label = td.builtin ? std::string(tr("menu.tag." + td.id)) : td.name;
+                    r.count = tags.store->count_for_tag(td.id);
+                    r.highlighted = (!tags.active_tag_id.empty() && tags.active_tag_id == td.id);
+                    rows.push_back(std::move(r));
+                }
+            }
+        }
+    }
+
+    // Highlight the deepest visible row containing the active folder (unless Trash or a Tag filter
+    // owns the sidebar highlight).
+    if (!active_folder.empty() && tags.active_tag_id.empty()) {
         std::vector<Path> roots;
         std::vector<std::size_t> index;
         for (std::size_t i = 0; i < rows.size(); ++i) {

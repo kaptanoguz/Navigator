@@ -24,6 +24,9 @@ constexpr float kDropRow = 30.0F;
 constexpr std::size_t kDropRows = 8;
 
 LineIcon item_icon(const PathItem& it) {
+    if (it.is_alias) {
+        return LineIcon::Symlink;
+    }
     switch (it.kind) {
     case PathItem::Kind::Typed:
     case PathItem::Kind::Completion:
@@ -50,6 +53,7 @@ std::string_view section_key(PathItem::Section s) {
     switch (s) {
     case PathItem::Section::Typed: return "";
     case PathItem::Section::Matches: return "goto.section_matches";
+    case PathItem::Section::Aliases: return "goto.section_aliases";
     case PathItem::Section::Recents: return "goto.section_recents";
     case PathItem::Section::Places: return "goto.section_places";
     }
@@ -204,18 +208,31 @@ void WorkspaceView::draw_goto(const ShellFrame& f) {
                 // The preview line: where Enter goes. After a failed Enter the banner carries
                 // the reason; the row keeps only a red chevron (design review O2).
                 const bool unresolved = goto_.preview() && !goto_.preview()->unresolved.empty();
-                draw_chevron(r, x + (0.5F * icon), rm, p.px(9.0F), Direction::Right,
-                             std::max(1.0F, p.px(1.6F)),
-                             unresolved || has_error ? pal.danger
-                             : hi                    ? pal.accent
-                                                     : pal.text_secondary);
+                const Color lead_col = unresolved || has_error ? pal.danger
+                                       : hi                    ? pal.accent
+                                                               : pal.text_secondary;
+                if (it.is_command) {
+                    draw_line_icon(r, LineIcon::Terminal, x, std::round(rm - (0.5F * icon)), icon,
+                                   t, lead_col, pal.surface_raised, false);
+                } else if (it.is_uri) {
+                    draw_line_icon(r, LineIcon::Network, x, std::round(rm - (0.5F * icon)), icon, t,
+                                   lead_col, pal.surface_raised, false);
+                } else {
+                    draw_chevron(r, x + (0.5F * icon), rm, p.px(9.0F), Direction::Right,
+                                 std::max(1.0F, p.px(1.6F)), lead_col);
+                }
                 x += icon + std::round(p.px(12.0F));
-                const ShapedText go = p.shape(type::row, tr("goto.go_to"));
+                const std::string_view prefix_key = it.is_command ? "goto.run_command"
+                                                    : it.is_uri   ? "goto.open_uri"
+                                                                  : "goto.go_to";
+                const ShapedText go = p.shape(type::row, tr(prefix_key));
                 const float base = std::round(rm + (0.5F * go.cap_height()));
                 p.draw(go, x, base, pal.text_secondary);
                 const float px0 = x + go.width() + std::round(p.px(8.0F));
-                const std::string target =
-                    it.path.empty() ? it.label : display_path(it.path, goto_.home());
+                const std::string target = it.is_command     ? it.label
+                                           : it.is_uri       ? it.detail
+                                           : it.path.empty() ? it.label
+                                                             : display_path(it.path, goto_.home());
                 const float right = rr.right() - std::round(p.px(14.0F));
                 std::string note;
                 if (unresolved && !has_error) {
@@ -351,13 +368,25 @@ void WorkspaceView::draw_address_dropdown(const ShellFrame& f) {
         }
         const float rm = rr.center_y();
         const float x = rr.x + std::round(p.px(10.0F));
-        draw_line_icon(r, LineIcon::Folder, x, std::round(rm - (0.5F * icon)), icon,
-                       std::max(1.0F, p.px(1.3F)), hi ? pal.accent : pal.text_secondary,
-                       pal.surface_raised);
+        draw_line_icon(r, it.is_alias ? LineIcon::Symlink : LineIcon::Folder, x,
+                       std::round(rm - (0.5F * icon)), icon, std::max(1.0F, p.px(1.3F)),
+                       hi ? pal.accent : pal.text_secondary, pal.surface_raised);
         const float tx = x + icon + std::round(p.px(10.0F));
-        const ShapedText t =
-            fitter_.fit(p, type::row, it.label, rr.right() - tx - p.px(10.0F), Elide::Middle);
-        p.draw(t, tx, std::round(rm + (0.5F * t.cap_height())), pal.text_primary);
+        const float avail = std::max(rr.right() - tx - p.px(10.0F), p.px(20.0F));
+        const ShapedText t = fitter_.fit(
+            p, type::row, it.label,
+            it.is_alias && !it.detail.empty() ? std::min(avail * 0.45F, p.px(180.0F)) : avail,
+            Elide::Middle);
+        const float base = std::round(rm + (0.5F * t.cap_height()));
+        p.draw(t, tx, base, pal.text_primary);
+        if (it.is_alias && !it.detail.empty()) {
+            const float dx = tx + t.width() + std::round(p.px(10.0F));
+            if (rr.right() - dx - p.px(10.0F) > p.px(24.0F)) {
+                const ShapedText det = fitter_.fit(p, type::caption, it.detail,
+                                                   rr.right() - dx - p.px(10.0F), Elide::Middle);
+                p.draw(det, dx, base, pal.text_muted);
+            }
+        }
         if (inside && ptr.released && path_pressed_ == k) {
             address_.set_highlight(k);
             address_.submit(has(ptr.mods, Modifiers::Ctrl));

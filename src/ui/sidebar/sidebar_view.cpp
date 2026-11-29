@@ -54,6 +54,7 @@ LineIcon icon_of(const SidebarRow& row) {
         case places::PlaceKind::FileSystem: return LineIcon::Drive;
         }
         return LineIcon::Folder;
+    case SidebarRowKind::Tag: return LineIcon::Tag;
     case SidebarRowKind::Header:
     case SidebarRowKind::Empty: break;
     }
@@ -118,7 +119,8 @@ float SidebarView::row_height(const SidebarFrame& f, const SidebarRow& row) cons
         }
         return comfy ? 30.0F : 28.0F;
     case SidebarRowKind::Bookmark:
-    case SidebarRowKind::Recent: return comfy ? 30.0F : 28.0F;
+    case SidebarRowKind::Recent:
+    case SidebarRowKind::Tag: return comfy ? 30.0F : 28.0F;
     }
     return 28.0F;
 }
@@ -217,8 +219,28 @@ void SidebarView::draw_header(const SidebarFrame& f, const SidebarRow& row, std:
     draw_chevron(r, chev_x, mid, p.px(7.0F), row.collapsed ? Direction::Right : Direction::Down,
                  std::max(1.0F, p.px(1.3F)), hover || focus ? pal.text_secondary : pal.text_muted);
     float right = chev_x - std::round(p.px(12.0F));
-    // Recents: "Clear" (recents.clear) on hover / focus.
-    if (row.section == layout::SidebarSection::Recents && row.count > 0 && (hover || focus)) {
+    // Recents: "Clear" (recents.clear) on hover / focus. Tags: "Manage" (tags.manage).
+    if (row.is_tags_section && (hover || focus)) {
+        const ShapedText mt = p.shape(type::caption, tr("sidebar.manage_tags"));
+        const float bw = std::round(mt.width() + p.px(12.0F));
+        const float bh = std::round(p.px(20.0F));
+        const RectF mb = snap(RectF{right - bw, mid - (0.5F * bh), bw, bh});
+        const bool over = contains(mb, ptr.x, ptr.y) && !f.popup_open;
+        if (over && ptr.pressed && active_ == WidgetId::None) {
+            active_ = WidgetId::SidebarButton;
+            active_index_ = 101;
+        }
+        if (over) {
+            r.fill_rounded_rect(mb, p.px(radius::sm), pal.control_pressed);
+        }
+        if (over && ptr.released && active_ == WidgetId::SidebarButton && active_index_ == 101) {
+            f.queue.enqueue(CommandId::ManageTags);
+        }
+        p.draw(mt, mb.x + std::round(p.px(6.0F)), std::round(mid + (0.5F * mt.cap_height())),
+               over ? pal.text_primary : pal.text_secondary);
+        right = mb.x - std::round(p.px(6.0F));
+    } else if (!row.is_tags_section && row.section == layout::SidebarSection::Recents &&
+               row.count > 0 && (hover || focus)) {
         const ShapedText ct = p.shape(type::caption, tr("sidebar.clear"));
         const float bw = std::round(ct.width() + p.px(12.0F));
         const float bh = std::round(p.px(20.0F));
@@ -295,6 +317,10 @@ void SidebarView::draw_empty(const SidebarFrame& f, const SidebarRow& row, const
             cx += std::round(p.px(3.0F));
             text_run(std::string_view(pattern).substr(at + 5));
         }
+    } else if (row.is_tags_section) {
+        const ShapedText h =
+            fitter_.fit(p, type::caption, tr("sidebar.tags_empty_hint"), w, Elide::End);
+        p.draw(h, x, std::round(y2 + (0.5F * h.cap_height())), pal.text_muted);
     } else {
         const ShapedText h =
             fitter_.fit(p, type::caption,
@@ -329,11 +355,23 @@ void SidebarView::draw_item(const SidebarFrame& f, const SidebarRow& row, std::s
     const float line_mid = usage ? rr.y + std::round(p.px(14.0F)) : rr.center_y();
     const float icon = std::round(p.px(kIcon));
     const float x = rr.x + std::round(p.px(kRowPadX));
-    const Color icon_ink = row.highlighted ? pal.accent
-                           : dim           ? faded(pal.text_muted, 0.85F)
-                                           : pal.text_secondary;
-    draw_line_icon(r, icon_of(row), x, std::round(line_mid - (0.5F * icon)), icon,
-                   std::max(1.0F, p.px(1.35F)), icon_ink, pal.background);
+    if (row.kind == SidebarRowKind::Tag) {
+        const float cx = std::round(x + (0.5F * icon));
+        const float outer = std::max(4.0F, std::round(p.px(5.0F)));
+        const float inner = std::max(3.0F, outer - std::max(1.0F, std::round(p.px(1.0F))));
+        const Color fill{static_cast<float>(row.tag_color.r) / 255.0F,
+                         static_cast<float>(row.tag_color.g) / 255.0F,
+                         static_cast<float>(row.tag_color.b) / 255.0F,
+                         static_cast<float>(row.tag_color.a) / 255.0F};
+        r.fill_circle(cx, line_mid, outer, pal.tag_dot_border);
+        r.fill_circle(cx, line_mid, inner, fill);
+    } else {
+        const Color icon_ink = row.highlighted ? pal.accent
+                               : dim           ? faded(pal.text_muted, 0.85F)
+                                               : pal.text_secondary;
+        draw_line_icon(r, icon_of(row), x, std::round(line_mid - (0.5F * icon)), icon,
+                       std::max(1.0F, p.px(1.35F)), icon_ink, pal.background);
+    }
     const float tx = x + icon + std::round(p.px(kIconGap));
     float right = rr.right() - std::round(p.px(kRowPadX));
 
@@ -359,9 +397,10 @@ void SidebarView::draw_item(const SidebarFrame& f, const SidebarRow& row, std::s
         right -= pt.width() + std::round(p.px(8.0F));
     }
 
-    if (row.kind == SidebarRowKind::Place && row.place == places::PlaceKind::Trash &&
+    if (((row.kind == SidebarRowKind::Place && row.place == places::PlaceKind::Trash) ||
+         row.kind == SidebarRowKind::Tag) &&
         row.count > 0) {
-        // Phase 7: the number of trashed items, muted, where the usage percent sits elsewhere.
+        // Phase 7 / Phase 12: item count for Trash and Color Tags, muted at the right edge.
         const ShapedText ct = p.shape(type::status, format_count(row.count));
         p.draw(ct, std::round(right - ct.width()), std::round(line_mid + (0.5F * ct.cap_height())),
                pal.text_muted);
@@ -425,9 +464,20 @@ void SidebarView::draw_icon_row(const SidebarFrame& f, const SidebarRow& row, st
                       : !row.online() ? pal.text_muted
                       : hover         ? pal.text_primary
                                       : pal.text_secondary;
-    draw_line_icon(r, icon_of(row), std::round(rr.center_x() - (0.5F * icon)),
-                   std::round(rr.center_y() - (0.5F * icon) - (row.usage ? p.px(2.0F) : 0.0F)),
-                   icon, std::max(1.0F, p.px(1.4F)), ink, pal.background);
+    if (row.kind == SidebarRowKind::Tag) {
+        const float outer = std::max(5.0F, std::round(p.px(6.0F)));
+        const float inner = std::max(3.5F, outer - std::max(1.0F, std::round(p.px(1.0F))));
+        const Color fill{static_cast<float>(row.tag_color.r) / 255.0F,
+                         static_cast<float>(row.tag_color.g) / 255.0F,
+                         static_cast<float>(row.tag_color.b) / 255.0F,
+                         static_cast<float>(row.tag_color.a) / 255.0F};
+        r.fill_circle(rr.center_x(), rr.center_y(), outer, pal.tag_dot_border);
+        r.fill_circle(rr.center_x(), rr.center_y(), inner, fill);
+    } else {
+        draw_line_icon(r, icon_of(row), std::round(rr.center_x() - (0.5F * icon)),
+                       std::round(rr.center_y() - (0.5F * icon) - (row.usage ? p.px(2.0F) : 0.0F)),
+                       icon, std::max(1.0F, p.px(1.4F)), ink, pal.background);
+    }
     const float ix = std::round(rr.center_x() - (0.5F * icon));
     const float iy = std::round(rr.center_y() - (0.5F * icon));
     if (row.kind == SidebarRowKind::Bookmark && row.status != places::LocationStatus::Offline) {
@@ -552,7 +602,7 @@ void SidebarView::draw(const SidebarFrame& f) {
                     slots.push_back(Slot{i, y, sep, false, true});
                 }
                 y += sep;
-                if (row.section == layout::SidebarSection::Recents) {
+                if (!row.is_tags_section && row.section == layout::SidebarSection::Recents) {
                     const float h = std::round(p.px(kIconRow));
                     slots.push_back(Slot{i, y, h, true, false});
                     y += h;
@@ -626,17 +676,23 @@ void SidebarView::draw(const SidebarFrame& f) {
                 drag_row_ = i;
             }
         }
-        if (ptr.middle_pressed && row.item()) {
+        if (ptr.middle_pressed && row.item() && row.kind != SidebarRowKind::Tag) {
             middle_row_ = i;
         }
         if (ptr.right_pressed && (row.item() || row.kind == SidebarRowKind::Header ||
                                   row.kind == SidebarRowKind::Empty)) {
             Intent in;
-            in.kind = Intent::Kind::SidebarMenu;
-            in.row = i;
+            if (row.kind == SidebarRowKind::Tag || row.is_tags_section) {
+                in.kind = Intent::Kind::SidebarTagMenu;
+                in.row = i;
+                in.text = row.tag_id;
+            } else {
+                in.kind = Intent::Kind::SidebarMenu;
+                in.row = i;
+            }
             in.x = ptr.x;
             in.y = ptr.y;
-            f.intents.push_back(in);
+            f.intents.push_back(std::move(in));
         }
     }
     // Bookmark drag (reorder): find the insertion slot.
@@ -759,8 +815,15 @@ void SidebarView::draw(const SidebarFrame& f) {
             } else if (row.kind == SidebarRowKind::Header) {
                 Intent in;
                 in.kind = Intent::Kind::SidebarToggleSection;
-                in.index = static_cast<std::size_t>(row.section);
+                in.index = row.is_tags_section ? layout::kSidebarSectionCount
+                                               : static_cast<std::size_t>(row.section);
                 f.intents.push_back(in);
+            } else if (row.kind == SidebarRowKind::Tag) {
+                Intent in;
+                in.kind = Intent::Kind::FilterByTag;
+                in.row = s.row;
+                in.text = row.highlighted ? std::string{} : row.tag_id;
+                f.intents.push_back(std::move(in));
             } else if (row.item() && (!rename_ || rename_->id != row.bookmark ||
                                       row.kind != SidebarRowKind::Bookmark)) {
                 Intent in;
@@ -770,7 +833,8 @@ void SidebarView::draw(const SidebarFrame& f) {
                 f.intents.push_back(in);
             }
         }
-        if (ptr.middle_released && inside && middle_row_ == s.row && row.item()) {
+        if (ptr.middle_released && inside && middle_row_ == s.row && row.item() &&
+            row.kind != SidebarRowKind::Tag) {
             Intent in;
             in.kind = Intent::Kind::SidebarOpen;
             in.row = s.row;

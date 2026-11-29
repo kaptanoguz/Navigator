@@ -384,6 +384,16 @@ void BrowserView::draw(const BrowserFrame& f) {
         const bool plain = !m.loaded() || m.listing_error().has_value() || m.entries().empty();
         if (m.flattened() || (!plain && (m.filter_active() || m.type_filter().active()))) {
             draw_search_empty(f, l);
+        } else if (!plain && !m.tag_filter().empty()) {
+            const float cx = l.body.x + (0.5F * l.body.w);
+            const float baseline = std::round(l.body.y + (l.body.h * 0.42F));
+            const ShapedText t =
+                fitter_.fit(f.painter, type::empty_title, tr("filter.no_tag_matches"),
+                            l.body.w - f.painter.px(48.0F), Elide::End);
+            f.painter.draw(t, std::round(cx - (0.5F * t.width())), baseline,
+                           f.palette.text_secondary);
+            draw_key_hint(f, "list.clear_selection", tr("hint.clear_filter"), cx,
+                          baseline + std::round(f.painter.px(30.0F)), false);
         } else {
             draw_empty_state(f, l);
         }
@@ -890,8 +900,17 @@ void BrowserView::draw_rows(const BrowserFrame& f, const Layout& l) {
         }
 
         const std::string name = display_name(e.name);
+        const std::vector<tags::TagDef> rtags = m.row_tags(i);
+        const std::size_t shown_dots = std::min<std::size_t>(rtags.size(), 4);
+        const float dot_outer = std::max(3.5F, std::round(p.px(4.5F)));
+        const float dot_inner = std::max(2.5F, dot_outer - std::max(1.0F, std::round(p.px(1.0F))));
+        const float dot_step = std::round(p.px(7.0F));
+        const float dots_w =
+            shown_dots > 0 ? (2.0F * dot_outer) + (static_cast<float>(shown_dots - 1) * dot_step)
+                           : 0.0F;
         // Narrow flattened panes: the parent path follows the name, muted, when there is room.
-        float name_room = l.name_r - l.text_x;
+        float name_room = std::max(
+            l.name_r - l.text_x - (dots_w > 0.0F ? dots_w + p.px(8.0F) : 0.0F), p.px(24.0F));
         std::string parent;
         if (l.inline_parent) {
             parent = folder_text(f, i);
@@ -904,10 +923,24 @@ void BrowserView::draw_rows(const BrowserFrame& f, const Layout& l) {
         const float baseline = std::round(mid + (0.5F * name_text.cap_height()));
         const Color name_ink =
             (e.hidden || is_cut) && !m.is_selected(i) ? pal.text_secondary : pal.text_primary;
-        // Phase 10: Git status badge & C ABI plugin overlay badge after the filename.
+        // Phase 12: Color tag dots + Phase 10: Git status & C ABI plugin overlay badges.
         float badge_x = l.text_x + name_text.width() + std::round(p.px(6.0F));
+        const bool editing =
+            f.inline_edit != nullptr && !m.flattened() && e.name == f.inline_edit->original;
+        if (!editing && shown_dots > 0 && badge_x + dots_w <= l.name_r) {
+            for (std::size_t di = 0; di < shown_dots; ++di) {
+                const float dcx = badge_x + dot_outer + (static_cast<float>(di) * dot_step);
+                const appearance::Rgba8 tc = rtags[di].color;
+                const Color fill{
+                    static_cast<float>(tc.r) / 255.0F, static_cast<float>(tc.g) / 255.0F,
+                    static_cast<float>(tc.b) / 255.0F, (static_cast<float>(tc.a) / 255.0F) * dim};
+                r.fill_circle(dcx, mid, dot_outer, pal.tag_dot_border.with_alpha(dim));
+                r.fill_circle(dcx, mid, dot_inner, fill);
+            }
+            badge_x += dots_w + std::round(p.px(6.0F));
+        }
         const Path row_full_path = m.row_path(i);
-        if (f.git_status != nullptr && badge_x + p.px(18.0F) <= l.name_r) {
+        if (!editing && f.git_status != nullptr && badge_x + p.px(18.0F) <= l.name_r) {
             const git::GitFileState gs = f.git_status->status_for(row_full_path);
             const std::string_view gtxt = git::git_state_badge(gs);
             if (!gtxt.empty()) {
@@ -927,7 +960,7 @@ void BrowserView::draw_rows(const BrowserFrame& f, const Layout& l) {
                 badge_x += bw + p.px(4.0F);
             }
         }
-        if (f.plugins != nullptr && badge_x + p.px(18.0F) <= l.name_r) {
+        if (!editing && f.plugins != nullptr && badge_x + p.px(18.0F) <= l.name_r) {
             if (const auto ov = f.plugins->query_overlay(row_full_path);
                 ov && !ov->badge_text.empty()) {
                 const ShapedText pt = p.shape(type::caption, ov->badge_text);
@@ -943,10 +976,9 @@ void BrowserView::draw_rows(const BrowserFrame& f, const Layout& l) {
                 r.fill_rounded_rect(snap(RectF{badge_x, std::round(mid - (0.5F * bh)), bw, bh}),
                                     p.px(3.0F), pcol.with_alpha(0.20F));
                 p.draw(pt, badge_x + p.px(4.0F), std::round(mid + (0.5F * pt.cap_height())), pcol);
+                badge_x += bw + p.px(4.0F);
             }
         }
-        const bool editing =
-            f.inline_edit != nullptr && !m.flattened() && e.name == f.inline_edit->original;
         if (editing) {
             // The inline editor replaces the name: a raised field with an accent ring (red when
             // the name is not allowed), the stem selected.
@@ -982,7 +1014,7 @@ void BrowserView::draw_rows(const BrowserFrame& f, const Layout& l) {
             p.draw(name_text, l.text_x, baseline, name_ink);
         }
         if (l.inline_parent && !parent.empty()) {
-            const float px0 = l.text_x + name_text.width() + parent_gap;
+            const float px0 = std::max(l.text_x + name_text.width() + parent_gap, badge_x);
             const float room = l.name_r - px0;
             // Never a stub like "R…ch": the whole path, or at least 72dp of it.
             if (room >= std::min(p.px(72.0F), p.shape(type::row, parent).width())) {
@@ -996,15 +1028,26 @@ void BrowserView::draw_rows(const BrowserFrame& f, const Layout& l) {
             p.draw(ft, l.folder_x, baseline, e.hidden ? pal.text_muted : pal.text_secondary);
         }
 
-        if (l.show_size && !dir && !e.metadata_error) {
-            // Numbers right-aligned in one slot, units left-aligned in the next, so "980 B"
-            // and "88.1 kB" line up on the digits.
-            const SizeParts parts = format_size_parts(e.size);
-            const ShapedText number = p.shape(type::row_numeric, parts.number);
-            const ShapedText unit = p.shape(type::row_numeric, parts.unit);
-            const float unit_x = l.size_r - unit_slot;
-            p.draw(number, unit_x - unit_gap - number.width(), baseline, pal.text_secondary);
-            p.draw(unit, unit_x, baseline, pal.text_muted);
+        if (l.show_size && !e.metadata_error) {
+            std::optional<std::uint64_t> bytes;
+            if (!dir) {
+                bytes = e.size;
+            } else if (m.show_folder_sizes()) {
+                bytes = m.folder_size(i);
+            }
+            if (bytes.has_value()) {
+                // Numbers right-aligned in one slot, units left-aligned in the next, so "980 B"
+                // and "88.1 kB" line up on the digits.
+                const SizeParts parts = format_size_parts(*bytes);
+                const ShapedText number = p.shape(type::row_numeric, parts.number);
+                const ShapedText unit = p.shape(type::row_numeric, parts.unit);
+                const float unit_x = l.size_r - unit_slot;
+                p.draw(number, unit_x - unit_gap - number.width(), baseline, pal.text_secondary);
+                p.draw(unit, unit_x, baseline, pal.text_muted);
+            } else if (dir && m.show_folder_sizes() && m.folder_sizes_busy()) {
+                const ShapedText pending = p.shape(type::row_numeric, "\xE2\x80\xA6");
+                p.draw(pending, l.size_r - pending.width(), baseline, pal.text_muted);
+            }
         }
         if (l.show_type) {
             const ShapedText kind =

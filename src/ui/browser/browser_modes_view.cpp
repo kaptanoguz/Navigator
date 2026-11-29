@@ -22,6 +22,43 @@ constexpr float kGroupHeaderH = 26.0F; // dp
 constexpr float kListColW = 220.0F;    // dp
 constexpr float kTreeIndent = 18.0F;   // dp per depth level
 constexpr float kGridGap = 8.0F;       // dp
+constexpr std::size_t kMaxShownTagDots = 4;
+
+[[nodiscard]] float tag_dots_width(const Painter& p, std::size_t tag_count) noexcept {
+    const std::size_t n = std::min(tag_count, kMaxShownTagDots);
+    if (n == 0) {
+        return 0.0F;
+    }
+    const float outer = std::max(3.5F, std::round(p.px(4.5F)));
+    const float step = std::round(p.px(7.0F));
+    return (2.0F * outer) + (static_cast<float>(n - 1) * step);
+}
+
+void draw_tag_dots(const Painter& p, Renderer& r, const Palette& pal, Span<const tags::TagDef> tags,
+                   float x, float cy) {
+    const std::size_t n = std::min(tags.size(), kMaxShownTagDots);
+    if (n == 0) {
+        return;
+    }
+    const float outer = std::max(3.5F, std::round(p.px(4.5F)));
+    const float inner = std::max(2.5F, outer - std::max(1.0F, std::round(p.px(1.0F))));
+    const float step = std::round(p.px(7.0F));
+    for (std::size_t i = 0; i < n; ++i) {
+        const float cx = x + outer + (static_cast<float>(i) * step);
+        const appearance::Rgba8 tc = tags[i].color;
+        const Color fill{static_cast<float>(tc.r) / 255.0F, static_cast<float>(tc.g) / 255.0F,
+                         static_cast<float>(tc.b) / 255.0F, static_cast<float>(tc.a) / 255.0F};
+        r.fill_circle(cx, cy, outer, pal.tag_dot_border);
+        r.fill_circle(cx, cy, inner, fill);
+    }
+}
+
+[[nodiscard]] std::string tag_display_label(const tags::TagDef& td) {
+    if (td.builtin) {
+        return std::string(tr("menu.tag." + td.id));
+    }
+    return td.name;
+}
 
 void emit_row_context_menu(const BrowserFrame& f, std::size_t row) {
     if (!f.model.is_selected(row)) {
@@ -518,14 +555,33 @@ void BrowserView::draw_grouped_details(const BrowserFrame& f, const Layout& l) {
                 draw_entry_glyph(r, pal, e, icon_box.x, icon_box.y, icon_sz, 1.0F, p.scale());
             }
             const std::string dn = display_name(e.name);
-            const ShapedText nt = fitter_.fit(
-                p, type::row, dn, std::max(l.name_r - l.text_x, p.px(24.0F)), Elide::End);
+            const std::vector<tags::TagDef> rtags = m.row_tags(row);
+            const float dots_w = tag_dots_width(p, rtags.size());
+            const float name_avail = std::max(
+                l.name_r - l.text_x - (dots_w > 0.0F ? dots_w + p.px(8.0F) : 0.0F), p.px(24.0F));
+            const ShapedText nt = fitter_.fit(p, type::row, dn, name_avail, Elide::End);
             p.draw(nt, l.text_x, std::round(mid + (0.5F * nt.cap_height())), pal.text_primary);
+            if (!rtags.empty()) {
+                draw_tag_dots(p, r, pal, Span<const tags::TagDef>(rtags),
+                              l.text_x + nt.width() + std::round(p.px(6.0F)), mid);
+            }
 
-            if (l.show_size && !fs::is_directory_like(e)) {
-                const ShapedText st = p.shape(type::numeric, format_size(e.size));
-                p.draw(st, l.size_r - st.width(), std::round(mid + (0.5F * st.cap_height())),
-                       pal.text_secondary);
+            if (l.show_size && !e.metadata_error) {
+                if (!fs::is_directory_like(e)) {
+                    const ShapedText st = p.shape(type::numeric, format_size(e.size));
+                    p.draw(st, l.size_r - st.width(), std::round(mid + (0.5F * st.cap_height())),
+                           pal.text_secondary);
+                } else if (m.show_folder_sizes()) {
+                    if (const auto fsz = m.folder_size(row); fsz.has_value()) {
+                        const ShapedText st = p.shape(type::numeric, format_size(*fsz));
+                        p.draw(st, l.size_r - st.width(),
+                               std::round(mid + (0.5F * st.cap_height())), pal.text_secondary);
+                    } else if (m.folder_sizes_busy()) {
+                        const ShapedText st = p.shape(type::numeric, "\xE2\x80\xA6");
+                        p.draw(st, l.size_r - st.width(),
+                               std::round(mid + (0.5F * st.cap_height())), pal.text_muted);
+                    }
+                }
             }
             if (l.show_type) {
                 const ShapedText tt = fitter_.fit(p, type::row, type_label(e),
@@ -613,6 +669,13 @@ void BrowserView::draw_icons_view(const BrowserFrame& f, const Layout& l) {
         }
         if (!drew_thumb) {
             draw_entry_glyph(r, pal, e, ix, iy, icon_px, 1.0F, p.scale());
+        }
+        const std::vector<tags::TagDef> rtags = m.row_tags(row);
+        if (!rtags.empty()) {
+            const float dots_w = tag_dots_width(p, rtags.size());
+            draw_tag_dots(p, r, pal, Span<const tags::TagDef>(rtags),
+                          tile.right() - dots_w - std::round(p.px(6.0F)),
+                          tile.y + std::round(p.px(10.0F)));
         }
 
         const std::string dn = display_name(e.name);
@@ -795,10 +858,18 @@ void BrowserView::draw_list_view(const BrowserFrame& f, const Layout& l) {
             draw_entry_glyph(r, pal, e, ix, std::round(mid - (0.5F * icon_sz)), icon_sz, 1.0F,
                              p.scale());
             const float tx = ix + icon_sz + std::round(p.px(8.0F));
+            const std::vector<tags::TagDef> rtags = m.row_tags(row);
+            const float dots_w = tag_dots_width(p, rtags.size());
+            const float right_pad =
+                p.px(6.0F) + (dots_w > 0.0F ? dots_w + std::round(p.px(6.0F)) : 0.0F);
             const ShapedText nt =
                 fitter_.fit(p, type::row, display_name(e.name),
-                            std::max(rr.right() - tx - p.px(6.0F), p.px(20.0F)), Elide::End);
+                            std::max(rr.right() - tx - right_pad, p.px(20.0F)), Elide::End);
             p.draw(nt, tx, std::round(mid + (0.5F * nt.cap_height())), pal.text_primary);
+            if (!rtags.empty()) {
+                draw_tag_dots(p, r, pal, Span<const tags::TagDef>(rtags),
+                              rr.right() - dots_w - std::round(p.px(6.0F)), mid);
+            }
         }
     }
     if (right_in_body && !right_handled) {
@@ -921,14 +992,33 @@ void BrowserView::draw_tree_view(const BrowserFrame& f, const Layout& l) {
                          1.0F, p.scale());
         const float tx = ix + icon_sz + std::round(p.px(8.0F));
         const std::string dn = display_name(tr_row.entry.name);
-        const ShapedText nt =
-            fitter_.fit(p, type::row, dn, std::max(l.name_r - tx, p.px(24.0F)), Elide::End);
+        const std::vector<tags::TagDef> rtags = m.path_tags(tr_row.full_path);
+        const float dots_w = tag_dots_width(p, rtags.size());
+        const float name_avail =
+            std::max(l.name_r - tx - (dots_w > 0.0F ? dots_w + p.px(8.0F) : 0.0F), p.px(24.0F));
+        const ShapedText nt = fitter_.fit(p, type::row, dn, name_avail, Elide::End);
         p.draw(nt, tx, std::round(mid + (0.5F * nt.cap_height())), pal.text_primary);
+        if (!rtags.empty()) {
+            draw_tag_dots(p, r, pal, Span<const tags::TagDef>(rtags),
+                          tx + nt.width() + std::round(p.px(6.0F)), mid);
+        }
 
-        if (l.show_size && !fs::is_directory_like(tr_row.entry)) {
-            const ShapedText st = p.shape(type::numeric, format_size(tr_row.entry.size));
-            p.draw(st, l.size_r - st.width(), std::round(mid + (0.5F * st.cap_height())),
-                   pal.text_secondary);
+        if (l.show_size && !tr_row.entry.metadata_error) {
+            if (!fs::is_directory_like(tr_row.entry)) {
+                const ShapedText st = p.shape(type::numeric, format_size(tr_row.entry.size));
+                p.draw(st, l.size_r - st.width(), std::round(mid + (0.5F * st.cap_height())),
+                       pal.text_secondary);
+            } else if (m.show_folder_sizes()) {
+                if (const auto fsz = m.folder_size_for_path(tr_row.full_path); fsz.has_value()) {
+                    const ShapedText st = p.shape(type::numeric, format_size(*fsz));
+                    p.draw(st, l.size_r - st.width(), std::round(mid + (0.5F * st.cap_height())),
+                           pal.text_secondary);
+                } else if (m.folder_sizes_busy()) {
+                    const ShapedText st = p.shape(type::numeric, "\xE2\x80\xA6");
+                    p.draw(st, l.size_r - st.width(), std::round(mid + (0.5F * st.cap_height())),
+                           pal.text_muted);
+                }
+            }
         }
         if (l.show_date && tr_row.entry.mtime != Timestamp{}) {
             const std::string dt_s = l.short_date ? format_date_short(tr_row.entry.mtime, f.now)
@@ -1073,11 +1163,19 @@ void BrowserView::draw_columns_view(const BrowserFrame& f, const Layout& l) {
                          p.scale());
         const bool dir = fs::is_directory_like(e);
         const float tx = ix + icon_sz + p.px(8.0F);
-        const float right_reserve = dir ? p.px(22.0F) : p.px(10.0F);
+        const std::vector<tags::TagDef> rtags = m.row_tags(i);
+        const float dots_w = tag_dots_width(p, rtags.size());
+        const float chev_reserve = dir ? p.px(22.0F) : p.px(10.0F);
+        const float right_reserve =
+            chev_reserve + (dots_w > 0.0F ? dots_w + std::round(p.px(6.0F)) : 0.0F);
         const ShapedText nt =
             fitter_.fit(p, type::row, display_name(e.name),
                         std::max(rr.right() - tx - right_reserve, p.px(24.0F)), Elide::End);
         p.draw(nt, tx, std::round(mid + (0.5F * nt.cap_height())), pal.text_primary);
+        if (!rtags.empty()) {
+            draw_tag_dots(p, r, pal, Span<const tags::TagDef>(rtags),
+                          rr.right() - chev_reserve - dots_w, mid);
+        }
         if (dir) {
             draw_chevron(r, rr.right() - p.px(10.0F), mid, p.px(8.0F), Direction::Right, hair,
                          pal.text_muted);
@@ -1105,6 +1203,33 @@ void BrowserView::draw_columns_view(const BrowserFrame& f, const Layout& l) {
             const ShapedText sz = p.shape(type::caption, format_size(cur_e.size));
             p.draw(sz, px_left, py + sz.cap_height(), pal.text_secondary);
             py += sz.cap_height() + p.px(10.0F);
+        } else if (m.show_folder_sizes()) {
+            if (const auto fsz = m.folder_size(m.cursor()); fsz.has_value()) {
+                const ShapedText sz = p.shape(type::caption, format_size(*fsz));
+                p.draw(sz, px_left, py + sz.cap_height(), pal.text_secondary);
+                py += sz.cap_height() + p.px(10.0F);
+            } else if (m.folder_sizes_busy()) {
+                const ShapedText sz = p.shape(type::caption, "\xE2\x80\xA6");
+                p.draw(sz, px_left, py + sz.cap_height(), pal.text_muted);
+                py += sz.cap_height() + p.px(10.0F);
+            }
+        }
+        if (const std::vector<tags::TagDef> cur_tags = m.row_tags(m.cursor()); !cur_tags.empty()) {
+            const float dots_w = tag_dots_width(p, cur_tags.size());
+            std::string tag_names;
+            for (std::size_t ti = 0; ti < cur_tags.size(); ++ti) {
+                if (ti > 0) {
+                    tag_names += ", ";
+                }
+                tag_names += tag_display_label(cur_tags[ti]);
+            }
+            const ShapedText tl =
+                fitter_.fit(p, type::caption, tag_names,
+                            std::max(avail_w - dots_w - p.px(8.0F), p.px(20.0F)), Elide::End);
+            const float row_cy = py + (0.5F * tl.cap_height());
+            draw_tag_dots(p, r, pal, Span<const tags::TagDef>(cur_tags), px_left, row_cy);
+            p.draw(tl, px_left + dots_w + p.px(6.0F), py + tl.cap_height(), pal.text_secondary);
+            py += tl.cap_height() + p.px(10.0F);
         }
         if (cur_e.mtime != Timestamp{}) {
             const ShapedText dt = p.shape(type::caption, format_date(cur_e.mtime, f.now));
