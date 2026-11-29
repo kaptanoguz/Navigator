@@ -128,6 +128,14 @@ void WorkspaceView::attach_paths(PathWorker* worker) noexcept {
     address_.attach(worker);
 }
 
+void WorkspaceView::set_path_options(const aliases::AliasStore* aliases,
+                                     bool commands_enabled) noexcept {
+    goto_.set_aliases(aliases);
+    goto_.set_commands_enabled(commands_enabled);
+    address_.set_aliases(aliases);
+    address_.set_commands_enabled(commands_enabled);
+}
+
 void WorkspaceView::open_goto(const Workspace& ws, const Path& home,
                               std::vector<GotoSource> sources, double now_ms) {
     drag_.cancel();
