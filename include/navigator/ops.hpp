@@ -90,8 +90,9 @@
 //   S12 Every completed top-level step is recorded (UndoStep) with the identity of what it
 //       produced. Undo never deletes data: created copies and created links go to the trash;
 //       a folder Navigator made is rmdir'ed only while it is still empty (S1c), else it is
-//       left alone (Changed). Undo verifies identity first (FileId, size, mtime, kind: ItemGuard)
-//       and skips an item that changed since (ItemStatus::Changed). Undo never overwrites: an item
+//       left alone (Changed). Undo verifies identity first (FileId, size, mtime, kind: ItemGuard;
+//       composite MakeDirectory steps verify FileId and kind, exempting mtime) and skips an item
+//       that changed since (ItemStatus::Changed). Undo never overwrites: an item
 //       that appeared at the path it would restore becomes a Conflict (policy Ask).
 //   S13 Refused requests (submit() fails, nothing runs): relative or non-normal source paths;
 //       a Move / Copy of a directory into itself or below itself (is_same_or_inside); invalid

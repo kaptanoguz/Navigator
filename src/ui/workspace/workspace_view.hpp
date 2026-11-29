@@ -180,6 +180,7 @@ public:
     // Tab in a field: accept the highlighted completion. False when the field has none.
     bool field_tab(double now_ms);
     void attach_paths(PathWorker* worker) noexcept;
+    void set_path_options(const aliases::AliasStore* aliases, bool commands_enabled) noexcept;
     void open_goto(const Workspace& ws, const Path& home, std::vector<GotoSource> sources,
                    double now_ms);
     // nav.focus_address_bar: the active tab's breadcrumbs become a text field (path selected).
