@@ -368,6 +368,213 @@ void draw_line_icon(Renderer& r, LineIcon icon, float x, float y, float size, fl
         line(6.6F, 6.8F, 6.6F, 11.2F);
         line(9.4F, 6.8F, 9.4F, 11.2F);
         break;
+    case LineIcon::Cut:
+        box(2.2F, 9.2F, 4.2F, 4.2F, 2.1F);
+        box(9.6F, 9.2F, 4.2F, 4.2F, 2.1F);
+        line(5.4F, 9.8F, 12.2F, 2.4F);
+        line(10.6F, 9.8F, 3.8F, 2.4F);
+        break;
+    case LineIcon::Copy:
+    case LineIcon::Duplicate:
+        box(2.2F, 4.8F, 8.2F, 9.2F, 1.4F);
+        line(5.4F, 4.8F, 5.4F, 2.2F);
+        line(5.4F, 2.2F, 13.8F, 2.2F);
+        line(13.8F, 2.2F, 13.8F, 11.4F);
+        line(13.8F, 11.4F, 10.4F, 11.4F);
+        break;
+    case LineIcon::Paste:
+        box(3.0F, 3.2F, 10.0F, 11.2F, 1.5F);
+        box(5.6F, 1.6F, 4.8F, 2.6F, 0.8F);
+        line(5.5F, 7.6F, 10.5F, 7.6F);
+        line(5.5F, 10.6F, 9.2F, 10.6F);
+        break;
+    case LineIcon::Rename:
+        line(3.0F, 13.0F, 11.6F, 4.4F);
+        line(10.0F, 2.8F, 13.2F, 6.0F);
+        line(2.2F, 13.8F, 6.2F, 13.8F);
+        break;
+    case LineIcon::NewFolder:
+        r.fill_rounded_rect(g.rect(1.6F, 2.6F, 5.6F, 3.0F), g.px(1.0F), color);
+        box(1.6F, 4.2F, 12.8F, 9.4F, 1.7F);
+        line(8.0F, 6.8F, 8.0F, 11.2F);
+        line(5.8F, 9.0F, 10.2F, 9.0F);
+        break;
+    case LineIcon::NewFile:
+        box(3.0F, 1.5F, 10.0F, 13.0F, 1.5F);
+        line(8.0F, 5.8F, 8.0F, 10.6F);
+        line(5.6F, 8.2F, 10.4F, 8.2F);
+        break;
+    case LineIcon::Symlink:
+        box(2.0F, 5.2F, 6.4F, 5.6F, 2.8F);
+        box(7.6F, 5.2F, 6.4F, 5.6F, 2.8F);
+        line(5.8F, 8.0F, 10.2F, 8.0F);
+        break;
+    case LineIcon::Properties:
+        box(1.8F, 1.8F, 12.4F, 12.4F, 6.2F);
+        dot(8.0F, 4.8F, 0.9F);
+        line(8.0F, 7.2F, 8.0F, 11.4F);
+        break;
+    case LineIcon::Terminal:
+        box(1.6F, 2.6F, 12.8F, 10.8F, 1.6F);
+        line(4.4F, 6.0F, 7.0F, 8.0F);
+        line(7.0F, 8.0F, 4.4F, 10.0F);
+        line(8.2F, 10.4F, 11.6F, 10.4F);
+        break;
+    case LineIcon::Refresh:
+        box(2.4F, 2.4F, 11.2F, 11.2F, 5.6F);
+        line(10.6F, 2.2F, 13.8F, 4.4F);
+        line(13.8F, 4.4F, 11.2F, 6.2F);
+        break;
+    case LineIcon::SelectAll:
+        box(2.2F, 2.2F, 11.6F, 11.6F, 1.6F);
+        line(5.2F, 8.2F, 7.2F, 10.2F);
+        line(7.2F, 10.2F, 11.0F, 5.8F);
+        break;
+    case LineIcon::Eye:
+        line(1.8F, 8.0F, 8.0F, 4.2F);
+        line(8.0F, 4.2F, 14.2F, 8.0F);
+        line(1.8F, 8.0F, 8.0F, 11.8F);
+        line(8.0F, 11.8F, 14.2F, 8.0F);
+        dot(8.0F, 8.0F, 1.7F);
+        break;
+    case LineIcon::ViewGrid:
+        box(2.0F, 2.0F, 5.0F, 5.0F, 1.0F);
+        box(9.0F, 2.0F, 5.0F, 5.0F, 1.0F);
+        box(2.0F, 9.0F, 5.0F, 5.0F, 1.0F);
+        box(9.0F, 9.0F, 5.0F, 5.0F, 1.0F);
+        break;
+    case LineIcon::ViewList:
+    case LineIcon::ViewDetails:
+        line(2.4F, 4.0F, 13.6F, 4.0F);
+        line(2.4F, 8.0F, 13.6F, 8.0F);
+        line(2.4F, 12.0F, 13.6F, 12.0F);
+        break;
+    case LineIcon::ViewTree:
+        line(3.2F, 2.4F, 3.2F, 12.4F);
+        line(3.2F, 5.2F, 13.2F, 5.2F);
+        line(3.2F, 9.0F, 13.2F, 9.0F);
+        line(3.2F, 12.4F, 10.6F, 12.4F);
+        break;
+    case LineIcon::ViewColumns:
+        box(1.8F, 2.4F, 12.4F, 11.2F, 1.4F);
+        line(6.0F, 2.6F, 6.0F, 13.4F);
+        line(10.0F, 2.6F, 10.0F, 13.4F);
+        break;
+    case LineIcon::Sort:
+        line(4.8F, 2.8F, 4.8F, 13.2F);
+        line(2.6F, 5.2F, 4.8F, 2.8F);
+        line(4.8F, 2.8F, 7.0F, 5.2F);
+        line(11.2F, 2.8F, 11.2F, 13.2F);
+        line(9.0F, 10.8F, 11.2F, 13.2F);
+        line(11.2F, 13.2F, 13.4F, 10.8F);
+        break;
+    case LineIcon::Group:
+        box(2.0F, 2.4F, 12.0F, 4.4F, 1.0F);
+        box(2.0F, 9.2F, 12.0F, 4.4F, 1.0F);
+        break;
+    case LineIcon::Tag:
+        poly({{2.4F, 2.4F}, {8.2F, 2.4F}, {13.6F, 7.8F}, {7.8F, 13.6F}, {2.4F, 8.2F}});
+        r.fill_circle(g.at_x(5.4F), g.at_y(5.4F), g.px(1.1F), background);
+        break;
+    case LineIcon::Shelf:
+        box(2.0F, 3.0F, 12.0F, 10.0F, 1.5F);
+        line(2.0F, 9.2F, 14.0F, 9.2F);
+        line(5.6F, 11.2F, 10.4F, 11.2F);
+        break;
+    case LineIcon::Archive:
+    case LineIcon::Extract:
+        box(2.2F, 2.6F, 11.6F, 10.8F, 1.5F);
+        line(8.0F, 2.8F, 8.0F, 13.2F);
+        line(6.2F, 5.4F, 9.8F, 5.4F);
+        line(6.2F, 8.4F, 9.8F, 8.4F);
+        break;
+    case LineIcon::DiskUsage:
+        box(2.0F, 2.0F, 12.0F, 12.0F, 6.0F);
+        line(8.0F, 8.0F, 8.0F, 2.2F);
+        line(8.0F, 8.0F, 13.0F, 10.6F);
+        break;
+    case LineIcon::Organizer:
+        box(2.0F, 2.4F, 12.0F, 11.2F, 1.4F);
+        line(2.2F, 6.4F, 13.8F, 6.4F);
+        line(6.4F, 6.4F, 6.4F, 13.4F);
+        break;
+    case LineIcon::RotateCw:
+    case LineIcon::RotateCcw:
+        box(2.8F, 2.8F, 10.4F, 10.4F, 5.2F);
+        line(11.0F, 2.4F, 13.6F, 5.2F);
+        break;
+    case LineIcon::Wallpaper:
+        box(1.6F, 2.6F, 12.8F, 10.8F, 1.4F);
+        line(2.6F, 11.6F, 6.4F, 7.6F);
+        line(6.4F, 7.6F, 9.6F, 10.4F);
+        line(9.6F, 10.4F, 13.4F, 11.6F);
+        break;
+    case LineIcon::Pin:
+        line(5.2F, 2.4F, 10.8F, 2.4F);
+        line(6.0F, 2.4F, 5.2F, 8.2F);
+        line(10.0F, 2.4F, 10.8F, 8.2F);
+        line(3.8F, 8.2F, 12.2F, 8.2F);
+        line(8.0F, 8.2F, 8.0F, 13.8F);
+        break;
+    case LineIcon::Check:
+        line(2.8F, 8.4F, 6.4F, 12.0F);
+        line(6.4F, 12.0F, 13.2F, 4.4F);
+        break;
+    case LineIcon::Search:
+        box(2.0F, 2.0F, 9.2F, 9.2F, 4.6F);
+        line(9.8F, 9.8F, 13.8F, 13.8F);
+        break;
+    case LineIcon::Close:
+        line(3.2F, 3.2F, 12.8F, 12.8F);
+        line(3.2F, 12.8F, 12.8F, 3.2F);
+        break;
+    case LineIcon::OpenExternal:
+        box(2.2F, 4.4F, 9.4F, 9.4F, 1.2F);
+        line(7.4F, 8.6F, 13.6F, 2.4F);
+        line(9.4F, 2.4F, 13.6F, 2.4F);
+        line(13.6F, 2.4F, 13.6F, 6.6F);
+        break;
+    case LineIcon::Hash:
+        line(5.6F, 2.2F, 4.4F, 13.8F);
+        line(11.6F, 2.2F, 10.4F, 13.8F);
+        line(2.4F, 5.8F, 13.8F, 5.8F);
+        line(2.0F, 10.2F, 13.4F, 10.2F);
+        break;
+    case LineIcon::Shield:
+        line(8.0F, 2.0F, 13.2F, 4.2F);
+        line(13.2F, 4.2F, 12.4F, 10.4F);
+        line(12.4F, 10.4F, 8.0F, 13.8F);
+        line(8.0F, 13.8F, 3.6F, 10.4F);
+        line(3.6F, 10.4F, 2.8F, 4.2F);
+        line(2.8F, 4.2F, 8.0F, 2.0F);
+        break;
+    case LineIcon::Speed:
+        box(1.8F, 3.0F, 12.4F, 10.4F, 5.2F);
+        line(8.0F, 9.6F, 11.4F, 6.2F);
+        dot(8.0F, 9.6F, 1.0F);
+        break;
+    case LineIcon::Palette:
+        box(1.8F, 2.2F, 12.4F, 11.6F, 5.8F);
+        dot(5.4F, 6.4F, 1.0F);
+        dot(8.2F, 5.0F, 1.0F);
+        dot(10.8F, 6.6F, 1.0F);
+        break;
+    case LineIcon::Settings:
+        box(2.4F, 2.4F, 11.2F, 11.2F, 5.6F);
+        box(5.6F, 5.6F, 4.8F, 4.8F, 2.4F);
+        break;
+    case LineIcon::Plus:
+        line(3.0F, 8.0F, 13.0F, 8.0F);
+        line(8.0F, 3.0F, 8.0F, 13.0F);
+        break;
+    case LineIcon::ChevronRight:
+        line(5.8F, 3.4F, 10.4F, 8.0F);
+        line(10.4F, 8.0F, 5.8F, 12.6F);
+        break;
+    case LineIcon::Unmount:
+        poly({{8.0F, 3.2F}, {3.4F, 9.2F}, {12.6F, 9.2F}});
+        line(3.2F, 12.2F, 12.8F, 12.2F);
+        break;
     }
 }
 

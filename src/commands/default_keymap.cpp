@@ -28,6 +28,7 @@ constexpr Modifiers kCtrl = Modifiers::Ctrl;
 constexpr Modifiers kShift = Modifiers::Shift;
 constexpr Modifiers kAlt = Modifiers::Alt;
 constexpr Modifiers kCtrlShift = Modifiers::Ctrl | Modifiers::Shift;
+constexpr Modifiers kCtrlAlt = Modifiers::Ctrl | Modifiers::Alt;
 constexpr std::uint64_t kExtend = CursorArg::Extend;
 constexpr std::uint64_t kKeepSelection = CursorArg::KeepSelection;
 
@@ -137,6 +138,9 @@ constexpr std::array kDefaults{
     DefaultBinding{{Key::F4, kNone}, "file.open_terminal_here", 0},
     DefaultBinding{{Key::Digit5, kCtrl}, "view.mode_columns", 0},
     DefaultBinding{{Key::G, kCtrlShift}, "search.content", 0},
+    // Phase 12 (v0.2.0)
+    DefaultBinding{{Key::D, kCtrlAlt}, "file.duplicate", 0},
+    DefaultBinding{{Key::Enter, kAlt}, "file.properties", 0},
 };
 
 struct DefaultSequence {

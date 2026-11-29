@@ -1276,3 +1276,31 @@ stubs: `fs::EntryKind`, `fs::DirEntry`, `fs::SortKey`, `fs::ListOptions`, `fs::l
 - **Git Status (`include/navigator/git.hpp`):** Read-only cached `GitStatusService` running `git status --porcelain=v1 -z -b --ignored=matching` off-thread via `IProcessRunner`, propagating highest-severity status up to parent directories and surfacing branch names.
 - **C ABI Plugins (`include/navigator/plugin.h`, `include/navigator/plugins.hpp`):** Frozen C11/C++ ABI v1 (`NAVIGATOR_PLUGIN_ABI_VERSION == 1u`, `struct_size` validation). Capabilities: commands, file overlay badges, custom Details columns, and text previews. In-process `dlopen`/`dlsym` in v1 (documented risk: plugins run in-process; never invoked during filesystem writes).
 - **Miller Columns (`include/navigator/view_settings.hpp`):** `ViewMode::Columns` (`Ctrl+5`), horizontally scrolling column hierarchy panes.
+
+---
+
+## Phase 12 / v0.2.0 Contracts (Wave 0)
+
+Wave 0 (`feat/v0.2-contracts`) freezes all public API contracts, UI skeleton identifiers, and modular extension slots before Wave 1 and Wave 2 parallel agents implement modules:
+
+### New Public Headers (`include/navigator/`)
+- **`tags.hpp` (`navigator::tags`):** `TagDef`, `default_tags()` (7 colors), `TagStore` (CRUD, path assignment, relocate, pruning, revision counter), atomic JSON I/O (`tags.json`). Implemented in `src/core/tags.cpp`.
+- **`shelf.hpp` (`navigator::shelf`):** `ShelfItem`, `Shelf` (deduplicated ordered staging basket capped at `kMaxShelfItems`, relocate, missing-entry prune). Implemented in `src/core/shelf.cpp`.
+- **`disk_usage.hpp` (`navigator::disk_usage`):** `DiskNode`, `TreemapBounds`, `TreemapRect`, `FlatEntry`, pure `squarify()` / `squarify_children()` / `sort_tree_by_size()` / `flatten_largest()` (in `src/core/treemap.cpp`), and multi-threaded hardlink-deduplicated `scan_disk_usage()` / `measure_folder_size()` honoring `std::stop_token` (in `src/ops/disk_scanner.cpp`).
+- **`properties.hpp` (`navigator::properties`):** `PosixMode` + inline octal/symbolic helpers, `FileProperties`, `LockerProcess` (`/proc/*/fd` inspection in `src/platform/file_props.cpp`), and pure C++20 streaming/in-memory `HashAlgorithm` (`Crc32`, `Md5`, `Sha1`, `Sha256`, `Sha512`) + `compute_hashes()` / `compute_hashes_memory()` (in `src/ops/hash.cpp`).
+- **`organizer.hpp` (`navigator::organizer`):** `OrganizerRule`, `RuleCondition`, `RuleAction`, `OrganizerPlan`, pure `match_glob()`, `classify_kind()`, `expand_template()` (`{name}`, `{ext}`, `{kind}`, `{year}`, `{month}`, `{day}`), `dry_run_plan()` with path-traversal protection, JSON persistence (`organizer_rules.json` in `src/core/organizer.cpp`), and `apply_organizer_plan()` (in `src/ops/simple_ops.cpp`).
+- **`aliases.hpp` (`navigator::aliases`):** `FolderAlias`, `AliasStore` (`@alias` expansion/completion, `aliases.json` in `src/core/aliases.cpp`), and `AddressInputKind` / `ParsedAddressInput` / `tokenize_command()` / `classify_address_input()` (in `src/core/path_input.cpp`).
+
+### Extended Public Headers (`include/navigator/`)
+- **`commands.hpp`:** Adds `CommandId` `1450..1498` (42 commands for duplicate, new file templates, folder with selection, symlink, clipboard paste as file, image rotation, wallpaper, properties, smart extract, archive creation, tags, shelf, disk usage, folder sizes, organizer, speed test, sort controls, command bar toggle, and themes). Default shortcuts (`Ctrl+Alt+D` -> `file.duplicate`, `Alt+Enter` -> `file.properties`) documented in `docs/keymap.md` (`## Phase 12 defaults`).
+- **`menu.hpp`:** Adds `MenuIconId`, `Item::Kind::TagToggle`, `checkable`/`checked`/`swatch`/`payload` fields on `Item`, `QuickAction` + `build_quick_actions()`, submenu id constants, and `MenuKind::SidebarTag` / `MenuKind::ShelfItem`.
+- **`archive.hpp`:** Adds `ArchiveFormat` (`Zip`, `TarZst`, `TarGz`, `SevenZ`), `CreateArchiveOptions`, `SmartExtractResult`, `create_archive()`, and `extract_smart()`.
+- **`appearance.hpp`:** Adds built-in theme IDs (`oled_black`, `nord`, `catppuccin_mocha`, `warm_slate`), `BackdropStyle` (`Solid`, `SoftTint`, `GlassWash`), `accent_override`, `follow_system_accent`, `icon_pack`, `show_command_bar`, `address_bar_commands`, and `theme_icons_dir()`.
+- **`ops.hpp`:** Adds `IOperationQueue::submit_custom()` plus `duplicate_items()`, `create_new_file()`, `create_folder_with_selection()`, `paste_clipboard_as_file()`, and `rotate_image_file()`.
+- **`platform.hpp`:** Adds `DesktopEnvironment`, `detect_desktop_environment()`, `set_desktop_wallpaper()`, and safe `run_address_command()`.
+
+### Modular UI Extension Slots (Conflict-Free Parallel Builds)
+- **CMake sources:** `src/ui/CMakeLists.txt` includes `src/ui/cmake/sources_{menu,theme,views}.cmake`.
+- **CMake UI tests:** `tests/ui/CMakeLists.txt` includes `tests/ui/cmake/tests_{menu,theme,views}.cmake`.
+- **i18n catalogs:** `src/ui/i18n/i18n.cpp` includes `src/ui/i18n/strings_{menu,theme,views}.inc` inside `kStrings[]`.
+- **Public Header Freeze Rule:** During Waves 1 and 2, agents must not edit `include/navigator/*`; any discovered contract gap is logged in `docs/integration/<agent>-<wave>.md`.

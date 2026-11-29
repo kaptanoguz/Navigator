@@ -24,8 +24,9 @@ constexpr auto kTestB = static_cast<CommandId>(901);
 // Phase 0: 3 ids; Phase 2: ToggleHidden, 5 navigation, 3 list, 6 cursor; Phase 3:
 // OpenInNewTab, 10 tab, 5 pane, 3 layout, 1 window; Phase 4: 2 view, GoTo, 1 sidebar,
 // 4 bookmarks, 2 recents, 1 edit; Phase 5: 2 list filter, 6 search; Phase 6: view.inspect,
-// 7 inspector; Phase 7: 5 edit, 7 file, 3 ops, 3 trash.
-constexpr std::size_t kBuiltinCount = 18 + 20 + 11 + 8 + 8 + 18 + 8 + 19 + 8 + 5;
+// 7 inspector; Phase 7: 5 edit, 7 file, 3 ops, 3 trash; Phase 8: 8; Phase 9: 19; Phase 10: 5;
+// Phase 12 (v0.2.0): 42.
+constexpr std::size_t kBuiltinCount = 18 + 20 + 11 + 8 + 8 + 18 + 8 + 19 + 8 + 5 + 42;
 
 struct Expected {
     CommandId id;
@@ -492,4 +493,71 @@ TEST_CASE("built-ins register in ascending CommandId order", "[registry][builtin
     }
     CHECK(std::ranges::is_sorted(ids));
     CHECK(std::ranges::adjacent_find(ids) == ids.end());
+}
+
+TEST_CASE("Phase 12 (v0.2.0) ids: stable values, names, registered with cmd.<name>",
+          "[registry][builtin][phase12]") {
+    constexpr Expected kPhase12[] = {
+        {CommandId::Duplicate, 1450, "file.duplicate"},
+        {CommandId::NewFileEmpty, 1451, "file.new_empty"},
+        {CommandId::NewFileText, 1452, "file.new_text"},
+        {CommandId::NewFileMarkdown, 1453, "file.new_markdown"},
+        {CommandId::NewFileShell, 1454, "file.new_shell"},
+        {CommandId::FolderWithSelection, 1455, "file.folder_with_selection"},
+        {CommandId::CreateSymlink, 1456, "file.create_symlink"},
+        {CommandId::PasteClipboardAsFile, 1457, "file.paste_as_file"},
+        {CommandId::RotateImageCw, 1458, "file.rotate_cw"},
+        {CommandId::RotateImageCcw, 1459, "file.rotate_ccw"},
+        {CommandId::SetAsWallpaper, 1460, "file.set_wallpaper"},
+        {CommandId::ShowProperties, 1461, "file.properties"},
+        {CommandId::ArchiveExtractSmart, 1465, "archive.extract_smart"},
+        {CommandId::ArchiveCreateZip, 1466, "archive.create_zip"},
+        {CommandId::ArchiveCreateTarZst, 1467, "archive.create_tar_zst"},
+        {CommandId::ArchiveCreateTarGz, 1468, "archive.create_tar_gz"},
+        {CommandId::ArchiveCreate7z, 1469, "archive.create_7z"},
+        {CommandId::ManageTags, 1472, "tags.manage"},
+        {CommandId::ClearTagFilter, 1473, "tags.clear_filter"},
+        {CommandId::ToggleShelf, 1476, "shelf.toggle"},
+        {CommandId::ShelfAddSelection, 1477, "shelf.add"},
+        {CommandId::ShelfCopyHere, 1478, "shelf.copy_here"},
+        {CommandId::ShelfMoveHere, 1479, "shelf.move_here"},
+        {CommandId::ShelfCompressHere, 1480, "shelf.compress_here"},
+        {CommandId::ShelfClear, 1481, "shelf.clear"},
+        {CommandId::OpenDiskUsage, 1482, "tools.disk_usage"},
+        {CommandId::ToggleFolderSizes, 1483, "view.toggle_folder_sizes"},
+        {CommandId::OpenOrganizer, 1484, "tools.organizer"},
+        {CommandId::OpenSpeedTest, 1485, "tools.speed_test"},
+        {CommandId::SortByName, 1486, "view.sort_name"},
+        {CommandId::SortBySize, 1487, "view.sort_size"},
+        {CommandId::SortByModified, 1488, "view.sort_modified"},
+        {CommandId::SortByExtension, 1489, "view.sort_type"},
+        {CommandId::SortToggleDirection, 1490, "view.sort_reverse"},
+        {CommandId::SortToggleFoldersFirst, 1491, "view.sort_folders_first"},
+        {CommandId::ToggleCommandBar, 1492, "view.toggle_command_bar"},
+        {CommandId::SetThemeDark, 1493, "theme.dark"},
+        {CommandId::SetThemeLight, 1494, "theme.light"},
+        {CommandId::SetThemeOledBlack, 1495, "theme.oled_black"},
+        {CommandId::SetThemeNord, 1496, "theme.nord"},
+        {CommandId::SetThemeCatppuccin, 1497, "theme.catppuccin_mocha"},
+        {CommandId::SetThemeWarmSlate, 1498, "theme.warm_slate"},
+    };
+    CommandRegistry registry;
+    REQUIRE(navigator::register_builtin_commands(registry));
+    std::uint32_t previous = 0;
+    for (const Expected& e : kPhase12) {
+        INFO("command " << e.name);
+        CHECK(static_cast<std::uint32_t>(e.id) == e.value);
+        CHECK(e.value > previous);
+        previous = e.value;
+        CHECK(e.value >= 1450);
+        CHECK(e.value <= 1499);
+        CHECK(navigator::to_string(e.id) == e.name);
+        const CommandInfo* by_id = registry.find(e.id);
+        REQUIRE(by_id != nullptr);
+        CHECK(by_id->name == e.name);
+        CHECK(by_id->title_key == std::string("cmd.") + std::string(e.name));
+        const CommandInfo* by_name = registry.find(e.name);
+        REQUIRE(by_name != nullptr);
+        CHECK(by_name->id == e.id);
+    }
 }

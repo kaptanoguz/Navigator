@@ -166,8 +166,8 @@ std::string unquote(const std::string& cell) {
 struct KeymapDoc {
     std::vector<DocRow> rows;
     std::vector<std::string> unbound;
-    std::size_t phase_rows[11] = {0, 0, 0, 0, 0, 0,
-                                  0, 0, 0, 0, 0}; // chord rows per phase (1 unused)
+    std::size_t phase_rows[13] = {0, 0, 0, 0, 0, 0, 0,
+                                  0, 0, 0, 0, 0, 0}; // chord rows per phase (1, 11 unused)
 };
 
 KeymapDoc read_keymap_doc() {
@@ -200,6 +200,8 @@ KeymapDoc read_keymap_doc() {
                 section = 9;
             } else if (line.starts_with("## Phase 10 defaults")) {
                 section = 10;
+            } else if (line.starts_with("## Phase 12 defaults")) {
+                section = 12;
             } else {
                 in_table = false;
             }
@@ -484,8 +486,9 @@ TEST_CASE("load_default_keymap binds exactly the docs/keymap.md tables, in order
     CHECK(parsed.phase_rows[8] == 8);  // Phase 8 chords
     CHECK(parsed.phase_rows[9] == 11); // Phase 9A (10) + Phase 9B (1) chords
     CHECK(parsed.phase_rows[10] == 3); // Phase 10 chords (F4, Ctrl+5, Ctrl+Shift+G)
-    REQUIRE(doc.size() == 3 + 25 + 21 + 5 + 4 + 2 + 12 + 8 + 11 + 3);
-    CHECK(doc.size() == 94); // 91 through Phase 9 + 3 Phase 10 chords
+    CHECK(parsed.phase_rows[12] == 2); // Phase 12 chords (Ctrl+Alt+D, Alt+Enter)
+    REQUIRE(doc.size() == 3 + 25 + 21 + 5 + 4 + 2 + 12 + 8 + 11 + 3 + 2);
+    CHECK(doc.size() == 96); // 94 through Phase 10 + 2 Phase 12 chords
 
     Keymap keymap;
     REQUIRE(navigator::load_default_keymap(keymap));
@@ -571,7 +574,47 @@ TEST_CASE("every default binding resolves to a registered built-in", "[keymap][d
                                       CommandId::OpenAppearanceSettings,
                                       CommandId::ArchiveExtractHere,
                                       CommandId::ReloadPlugins,
-                                      CommandId::UnmountVolume};
+                                      CommandId::UnmountVolume,
+                                      CommandId::NewFileEmpty,
+                                      CommandId::NewFileText,
+                                      CommandId::NewFileMarkdown,
+                                      CommandId::NewFileShell,
+                                      CommandId::FolderWithSelection,
+                                      CommandId::CreateSymlink,
+                                      CommandId::PasteClipboardAsFile,
+                                      CommandId::RotateImageCw,
+                                      CommandId::RotateImageCcw,
+                                      CommandId::SetAsWallpaper,
+                                      CommandId::ArchiveExtractSmart,
+                                      CommandId::ArchiveCreateZip,
+                                      CommandId::ArchiveCreateTarZst,
+                                      CommandId::ArchiveCreateTarGz,
+                                      CommandId::ArchiveCreate7z,
+                                      CommandId::ManageTags,
+                                      CommandId::ClearTagFilter,
+                                      CommandId::ToggleShelf,
+                                      CommandId::ShelfAddSelection,
+                                      CommandId::ShelfCopyHere,
+                                      CommandId::ShelfMoveHere,
+                                      CommandId::ShelfCompressHere,
+                                      CommandId::ShelfClear,
+                                      CommandId::OpenDiskUsage,
+                                      CommandId::ToggleFolderSizes,
+                                      CommandId::OpenOrganizer,
+                                      CommandId::OpenSpeedTest,
+                                      CommandId::SortByName,
+                                      CommandId::SortBySize,
+                                      CommandId::SortByModified,
+                                      CommandId::SortByExtension,
+                                      CommandId::SortToggleDirection,
+                                      CommandId::SortToggleFoldersFirst,
+                                      CommandId::ToggleCommandBar,
+                                      CommandId::SetThemeDark,
+                                      CommandId::SetThemeLight,
+                                      CommandId::SetThemeOledBlack,
+                                      CommandId::SetThemeNord,
+                                      CommandId::SetThemeCatppuccin,
+                                      CommandId::SetThemeWarmSlate};
     for (const CommandInfo& info : registry.all()) {
         INFO("command " << info.name);
         CHECK(bound.contains(info.id) == !unbound.contains(info.id));
@@ -644,7 +687,47 @@ TEST_CASE("docs/keymap.md (unbound) rows are exactly the unbound built-ins", "[k
                                               "settings.appearance",
                                               "archive.extract_here",
                                               "plugins.reload",
-                                              "volume.unmount"});
+                                              "volume.unmount",
+                                              "file.new_empty",
+                                              "file.new_text",
+                                              "file.new_markdown",
+                                              "file.new_shell",
+                                              "file.folder_with_selection",
+                                              "file.create_symlink",
+                                              "file.paste_as_file",
+                                              "file.rotate_cw",
+                                              "file.rotate_ccw",
+                                              "file.set_wallpaper",
+                                              "archive.extract_smart",
+                                              "archive.create_zip",
+                                              "archive.create_tar_zst",
+                                              "archive.create_tar_gz",
+                                              "archive.create_7z",
+                                              "tags.manage",
+                                              "tags.clear_filter",
+                                              "shelf.toggle",
+                                              "shelf.add",
+                                              "shelf.copy_here",
+                                              "shelf.move_here",
+                                              "shelf.compress_here",
+                                              "shelf.clear",
+                                              "tools.disk_usage",
+                                              "view.toggle_folder_sizes",
+                                              "tools.organizer",
+                                              "tools.speed_test",
+                                              "view.sort_name",
+                                              "view.sort_size",
+                                              "view.sort_modified",
+                                              "view.sort_type",
+                                              "view.sort_reverse",
+                                              "view.sort_folders_first",
+                                              "view.toggle_command_bar",
+                                              "theme.dark",
+                                              "theme.light",
+                                              "theme.oled_black",
+                                              "theme.nord",
+                                              "theme.catppuccin_mocha",
+                                              "theme.warm_slate"});
     std::set<std::string> actual;
     for (const CommandInfo& info : registry.all()) {
         if (keymap.chords_for(info.name).empty()) {

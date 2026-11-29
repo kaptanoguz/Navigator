@@ -58,6 +58,7 @@
 #include <string_view>
 #include <vector>
 
+#include <navigator/appearance.hpp>
 #include <navigator/commands.hpp>
 #include <navigator/search.hpp>
 #include <navigator/types.hpp>
@@ -68,7 +69,61 @@ inline constexpr std::size_t kMaxPins = 16;
 inline constexpr std::string_view kPinsFileName = "menu_pins.json";
 inline constexpr std::int32_t kPinnedBoost = 30; // added to the score of a pinned match
 
+// Stable submenu item ids (v0.2.0 cascading menus).
+inline constexpr std::string_view kSubmenuOpenWith = "submenu.open_with";
+inline constexpr std::string_view kSubmenuNew = "submenu.new";
+inline constexpr std::string_view kSubmenuView = "submenu.view";
+inline constexpr std::string_view kSubmenuSort = "submenu.sort";
+inline constexpr std::string_view kSubmenuGroup = "submenu.group";
+inline constexpr std::string_view kSubmenuTags = "submenu.tags";
+inline constexpr std::string_view kSubmenuCompress = "submenu.compress";
+
 [[nodiscard]] inline Path pins_file(const Path& config_root) { return config_root / kPinsFileName; }
+
+// Logical icon identifiers for menu rows and top Quick Action strips (mapped to ui::LineIcon).
+enum class MenuIconId : std::uint8_t {
+    None = 0,
+    Open,
+    NewTab,
+    OpenWith,
+    Cut,
+    Copy,
+    Paste,
+    CopyPath,
+    Rename,
+    BatchRename,
+    Duplicate,
+    Trash,
+    DeletePermanently,
+    Restore,
+    NewFolder,
+    NewFile,
+    Symlink,
+    Properties,
+    Terminal,
+    Refresh,
+    SelectAll,
+    Eye,
+    View,
+    Sort,
+    Group,
+    Tag,
+    Shelf,
+    Archive,
+    Extract,
+    DiskUsage,
+    Organizer,
+    RotateLeft,
+    RotateRight,
+    Wallpaper,
+    Bookmark,
+    Close,
+    Pin,
+    Edit,
+    Check,
+    Search,
+    Unmount,
+};
 
 // ---------------------------------------------------------------------------------------------
 // Items
@@ -81,12 +136,13 @@ struct Item {
         OpenWith,  // launches the application `handler_id` with the target paths (M6)
         Separator, // a line; never selectable, never matched
         Note,      // a disabled informational row ("Loading...", "No applications found")
+        TagToggle, // v0.2.0: toggles a color tag (`payload` holds tag id, `swatch` holds color)
     };
 
     Kind kind = Kind::Command;
     // Stable identity for pins and tests. Command: the command name, or "<name>#<arg>" for a
     // variant ("edit.copy_path#1"); Submenu: "submenu.<name>" ("submenu.open_with"); OpenWith:
-    // "open_with:<desktop id>"; Separator and Note: empty.
+    // "open_with:<desktop id>"; TagToggle: "tag:<tag_id>"; Separator and Note: empty.
     std::string id;
     Command command;       // Kind::Command; for Tab / bookmark targets, the arg is the TabId /
                            // BookmarkId of the menu's Target (see build)
@@ -100,8 +156,29 @@ struct Item {
     bool pinnable = true;       // false: Submenu, OpenWith, Separator, Note, destructive items
     std::string handler_id;     // Kind::OpenWith: the desktop id (openwith::Handler::desktop_id)
     std::vector<Item> children; // Kind::Submenu
+    // v0.2.0 Fluent menu extensions (all defaulted for aggregate/legacy compatibility).
+    MenuIconId icon = MenuIconId::None;
+    bool checkable = false;
+    bool checked = false;
+    std::optional<appearance::Rgba8> swatch; // color dot for TagToggle items
+    std::string payload;                     // TagToggle: tag id
 
     friend bool operator==(const Item&, const Item&) = default;
+};
+
+// Top-level compact Quick Action icon button in Fluent context menus (Cut, Copy, Paste, Rename,
+// Duplicate, Trash, Properties).
+struct QuickAction {
+    std::string id; // command name, e.g. "edit.copy"
+    Command command;
+    std::string label_key; // tooltip / accessible i18n key
+    std::string label;     // localized tooltip text
+    std::string shortcut;  // primary binding text
+    MenuIconId icon = MenuIconId::None;
+    Danger danger = Danger::Safe;
+    bool enabled = true;
+
+    friend bool operator==(const QuickAction&, const QuickAction&) = default;
 };
 
 // ---------------------------------------------------------------------------------------------
@@ -144,6 +221,8 @@ enum class MenuKind : std::uint8_t {
     TrashRow,
     TrashBackground,
     Breadcrumb,
+    SidebarTag,
+    ShelfItem,
 };
 
 [[nodiscard]] std::string_view to_string(MenuKind kind) noexcept;
@@ -152,12 +231,19 @@ enum class MenuKind : std::uint8_t {
 struct Target {
     std::uint64_t tab = 0;      // layout::TabId::value for Tab menus
     std::uint64_t bookmark = 0; // places::BookmarkId::value for SidebarBookmark menus
+    std::string tag_id;         // tags::TagDef::id for SidebarTag menus
 };
 
 // Builds the items of `kind` in builder order from the registry (labels keys, danger from
 // effective_danger, arg kinds) and the context. Labels are NOT localized yet. Pure.
 [[nodiscard]] std::vector<Item> build(MenuKind kind, const CommandRegistry& registry,
                                       const CommandContext& context, const Target& target = {});
+
+// Builds the compact top Quick Action bar buttons applicable for `kind` and `context`. Pure.
+[[nodiscard]] std::vector<QuickAction> build_quick_actions(MenuKind kind,
+                                                           const CommandRegistry& registry,
+                                                           const CommandContext& context,
+                                                           const Target& target = {});
 
 // Localization is the ui's job (it owns tr()): before drawing or filtering it sets Item::label of
 // every item and child to tr(label_key), or to the dynamic text (the undo label, an

@@ -765,3 +765,52 @@ Trash view, running operations, undo state) before it takes focus.
 | (unbound) | `archive.extract_here` | `ArchiveExtractHere` (1442) | 0 | Extract selected archive(s) into the current folder |
 | (unbound) | `plugins.reload` | `ReloadPlugins` (1443) | 0 | Reload C ABI plugins from `<config>/plugins` |
 | (unbound) | `volume.unmount` | `UnmountVolume` (1444) | 0 | Unmount selected GVfs mount in the sidebar |
+
+---
+
+## Phase 12 defaults (v0.2.0)
+
+| Chord | Command name | CommandId | arg | Notes |
+|-------|--------------|-----------|-----|-------|
+| `Ctrl+Alt+D` | `file.duplicate` | `Duplicate` (1450) | 0 | Duplicate selected item(s) in place with KeepBoth naming |
+| `Alt+Enter` | `file.properties` | `ShowProperties` (1461) | 0 | Open Properties, Permissions, and Hashes panel |
+| (unbound) | `file.new_empty` | `NewFileEmpty` (1451) | 0 | Create a new empty file in the active folder |
+| (unbound) | `file.new_text` | `NewFileText` (1452) | 0 | Create a new `.txt` file in the active folder |
+| (unbound) | `file.new_markdown` | `NewFileMarkdown` (1453) | 0 | Create a new `.md` file in the active folder |
+| (unbound) | `file.new_shell` | `NewFileShell` (1454) | 0 | Create a new executable `.sh` script in the active folder |
+| (unbound) | `file.folder_with_selection` | `FolderWithSelection` (1455) | 0 | Move selected items into a newly created folder |
+| (unbound) | `file.create_symlink` | `CreateSymlink` (1456) | 0 | Create a symbolic link in the current folder |
+| (unbound) | `file.paste_as_file` | `PasteClipboardAsFile` (1457) | 0 | Save clipboard text or image as a file |
+| (unbound) | `file.rotate_cw` | `RotateImageCw` (1458) | 0 | Rotate selected JPEG/PNG image 90 degrees clockwise |
+| (unbound) | `file.rotate_ccw` | `RotateImageCcw` (1459) | 0 | Rotate selected JPEG/PNG image 90 degrees counter-clockwise |
+| (unbound) | `file.set_wallpaper` | `SetAsWallpaper` (1460) | 0 | Set selected image as the desktop wallpaper |
+| (unbound) | `archive.extract_smart` | `ArchiveExtractSmart` (1465) | 0 | Smartly extract selected archive (direct or subfolder) |
+| (unbound) | `archive.create_zip` | `ArchiveCreateZip` (1466) | 0 | Compress selection as a `.zip` archive |
+| (unbound) | `archive.create_tar_zst` | `ArchiveCreateTarZst` (1467) | 0 | Compress selection as a `.tar.zst` archive |
+| (unbound) | `archive.create_tar_gz` | `ArchiveCreateTarGz` (1468) | 0 | Compress selection as a `.tar.gz` archive |
+| (unbound) | `archive.create_7z` | `ArchiveCreate7z` (1469) | 0 | Compress selection as a `.7z` archive |
+| (unbound) | `tags.manage` | `ManageTags` (1472) | 0 | Open Color Tags management popup |
+| (unbound) | `tags.clear_filter` | `ClearTagFilter` (1473) | 0 | Clear active tag filter in the browser |
+| (unbound) | `shelf.toggle` | `ToggleShelf` (1476) | 0 | Show or hide the Staging Shelf |
+| (unbound) | `shelf.add` | `ShelfAddSelection` (1477) | 0 | Add selected items to the Staging Shelf |
+| (unbound) | `shelf.copy_here` | `ShelfCopyHere` (1478) | 0 | Copy Staging Shelf items into the active folder |
+| (unbound) | `shelf.move_here` | `ShelfMoveHere` (1479) | 0 | Move Staging Shelf items into the active folder |
+| (unbound) | `shelf.compress_here` | `ShelfCompressHere` (1480) | 0 | Compress Staging Shelf items into the active folder |
+| (unbound) | `shelf.clear` | `ShelfClear` (1481) | 0 | Clear all items from the Staging Shelf |
+| (unbound) | `tools.disk_usage` | `OpenDiskUsage` (1482) | 0 | Open Disk Usage & Squarified Treemap view |
+| (unbound) | `view.toggle_folder_sizes` | `ToggleFolderSizes` (1483) | 0 | Toggle on-demand folder size calculation in the list |
+| (unbound) | `tools.organizer` | `OpenOrganizer` (1484) | 0 | Open Folder Organizer rules and preview |
+| (unbound) | `tools.speed_test` | `OpenSpeedTest` (1485) | 0 | Open Storage Speed Test view |
+| (unbound) | `view.sort_name` | `SortByName` (1486) | 0 | Sort active tab by Name |
+| (unbound) | `view.sort_size` | `SortBySize` (1487) | 0 | Sort active tab by Size |
+| (unbound) | `view.sort_modified` | `SortByModified` (1488) | 0 | Sort active tab by Modified date |
+| (unbound) | `view.sort_type` | `SortByExtension` (1489) | 0 | Sort active tab by Type/Extension |
+| (unbound) | `view.sort_reverse` | `SortToggleDirection` (1490) | 0 | Reverse sort order (ascending/descending) |
+| (unbound) | `view.sort_folders_first` | `SortToggleFoldersFirst` (1491) | 0 | Toggle Folders First sorting |
+| (unbound) | `view.toggle_command_bar` | `ToggleCommandBar` (1492) | 0 | Show or hide the top Command Bar |
+| (unbound) | `theme.dark` | `SetThemeDark` (1493) | 0 | Switch active theme to Dark |
+| (unbound) | `theme.light` | `SetThemeLight` (1494) | 0 | Switch active theme to Light |
+| (unbound) | `theme.oled_black` | `SetThemeOledBlack` (1495) | 0 | Switch active theme to OLED Black |
+| (unbound) | `theme.nord` | `SetThemeNord` (1496) | 0 | Switch active theme to Nord |
+| (unbound) | `theme.catppuccin_mocha` | `SetThemeCatppuccin` (1497) | 0 | Switch active theme to Catppuccin Mocha |
+| (unbound) | `theme.warm_slate` | `SetThemeWarmSlate` (1498) | 0 | Switch active theme to Warm Slate |

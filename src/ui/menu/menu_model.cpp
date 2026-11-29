@@ -184,6 +184,8 @@ std::string_view to_string(MenuKind kind) noexcept {
     case MenuKind::TrashRow: return "trash_row";
     case MenuKind::TrashBackground: return "trash_background";
     case MenuKind::Breadcrumb: return "breadcrumb";
+    case MenuKind::SidebarTag: return "sidebar_tag";
+    case MenuKind::ShelfItem: return "shelf_item";
     }
     return "list_row";
 }
@@ -283,10 +285,24 @@ std::vector<Item> build(MenuKind kind, const CommandRegistry& registry,
         push_if(items, make_cmd(registry, context, CommandId::CopyPath, CopyPathArg::CurrentFolder,
                                 "cmd.edit.copy_path.folder"));
         break;
+
+    case MenuKind::SidebarTag:
+    case MenuKind::ShelfItem:
+        // Populated in Wave 1 (feat/gemini-context-menu).
+        break;
     }
 
     trim_separators(items);
     return items;
+}
+
+std::vector<QuickAction> build_quick_actions(MenuKind kind, const CommandRegistry& registry,
+                                             const CommandContext& context, const Target& target) {
+    (void)kind;
+    (void)registry;
+    (void)context;
+    (void)target;
+    return {};
 }
 
 void apply_shortcuts(std::vector<Item>& items, ShortcutLookup lookup, void* user) {

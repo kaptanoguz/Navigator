@@ -46,6 +46,12 @@ set(NAVIGATOR_CONTRACT_HEADERS
     archive
     content_search
     git
+    tags
+    shelf
+    disk_usage
+    properties
+    organizer
+    aliases
     detail/expected
 )
 
@@ -151,6 +157,13 @@ foreach(std IN ITEMS 20 23)
     _navigator_header_object(navigator_contract_phase10_cxx${std}
                              "${CMAKE_CURRENT_SOURCE_DIR}/phase10_usage.cpp" CXX ${std})
     list(APPEND _nav_check_targets navigator_contract_phase10_cxx${std})
+
+    # Phase 12 (v0.2.0 Wave 0): tags, shelf, disk usage, properties/hashes, organizer, aliases,
+    # Fluent context menus, archive creation/smart extract, backdrop/themes, extra ops & desktop
+    # actions (compile only).
+    _navigator_header_object(navigator_contract_phase12_cxx${std}
+                             "${CMAKE_CURRENT_SOURCE_DIR}/phase12_usage.cpp" CXX ${std})
+    list(APPEND _nav_check_targets navigator_contract_phase12_cxx${std})
 endforeach()
 
 # plugin.h from C11

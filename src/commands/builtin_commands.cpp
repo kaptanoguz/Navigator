@@ -288,6 +288,91 @@ constexpr std::array kBuiltins{
         .hidden_when(ContextFlags::TrashView | ContextFlags::SidebarFocused),
     entry(CommandId::ReloadPlugins, "plugins.reload", CommandCategory::Plugins),
     entry(CommandId::UnmountVolume, "volume.unmount", CommandCategory::Sidebar),
+    // Phase 12 (v0.2.0): quick file actions, properties, archives, tags, shelf, tools, sort,
+    // command bar, and themes.
+    entry(CommandId::Duplicate, "file.duplicate", CommandCategory::Files)
+        .needs(ContextFlags::HasSelection)
+        .hidden_when(ContextFlags::TrashView | ContextFlags::SidebarFocused),
+    entry(CommandId::NewFileEmpty, "file.new_empty", CommandCategory::Files)
+        .hidden_when(ContextFlags::TrashView | ContextFlags::SidebarFocused),
+    entry(CommandId::NewFileText, "file.new_text", CommandCategory::Files)
+        .hidden_when(ContextFlags::TrashView | ContextFlags::SidebarFocused),
+    entry(CommandId::NewFileMarkdown, "file.new_markdown", CommandCategory::Files)
+        .hidden_when(ContextFlags::TrashView | ContextFlags::SidebarFocused),
+    entry(CommandId::NewFileShell, "file.new_shell", CommandCategory::Files)
+        .hidden_when(ContextFlags::TrashView | ContextFlags::SidebarFocused),
+    entry(CommandId::FolderWithSelection, "file.folder_with_selection", CommandCategory::Files)
+        .needs(ContextFlags::HasSelection)
+        .hidden_when(ContextFlags::TrashView | ContextFlags::SidebarFocused),
+    entry(CommandId::CreateSymlink, "file.create_symlink", CommandCategory::Files)
+        .needs(ContextFlags::HasCursorRow)
+        .hidden_when(ContextFlags::TrashView | ContextFlags::SidebarFocused),
+    entry(CommandId::PasteClipboardAsFile, "file.paste_as_file", CommandCategory::Files)
+        .hidden_when(ContextFlags::TrashView | ContextFlags::SidebarFocused),
+    entry(CommandId::RotateImageCw, "file.rotate_cw", CommandCategory::Files)
+        .needs(ContextFlags::HasSelection)
+        .hidden_when(ContextFlags::TrashView | ContextFlags::SidebarFocused),
+    entry(CommandId::RotateImageCcw, "file.rotate_ccw", CommandCategory::Files)
+        .needs(ContextFlags::HasSelection)
+        .hidden_when(ContextFlags::TrashView | ContextFlags::SidebarFocused),
+    entry(CommandId::SetAsWallpaper, "file.set_wallpaper", CommandCategory::Files)
+        .needs(ContextFlags::HasCursorRow)
+        .hidden_when(ContextFlags::TrashView | ContextFlags::SidebarFocused),
+    entry(CommandId::ShowProperties, "file.properties", CommandCategory::Files)
+        .hidden_when(ContextFlags::TrashView),
+    entry(CommandId::ArchiveExtractSmart, "archive.extract_smart", CommandCategory::Files)
+        .needs(ContextFlags::HasCursorRow)
+        .hidden_when(ContextFlags::TrashView | ContextFlags::SidebarFocused),
+    entry(CommandId::ArchiveCreateZip, "archive.create_zip", CommandCategory::Files)
+        .needs(ContextFlags::HasSelection)
+        .hidden_when(ContextFlags::TrashView | ContextFlags::SidebarFocused),
+    entry(CommandId::ArchiveCreateTarZst, "archive.create_tar_zst", CommandCategory::Files)
+        .needs(ContextFlags::HasSelection)
+        .hidden_when(ContextFlags::TrashView | ContextFlags::SidebarFocused),
+    entry(CommandId::ArchiveCreateTarGz, "archive.create_tar_gz", CommandCategory::Files)
+        .needs(ContextFlags::HasSelection)
+        .hidden_when(ContextFlags::TrashView | ContextFlags::SidebarFocused),
+    entry(CommandId::ArchiveCreate7z, "archive.create_7z", CommandCategory::Files)
+        .needs(ContextFlags::HasSelection)
+        .hidden_when(ContextFlags::TrashView | ContextFlags::SidebarFocused),
+    entry(CommandId::ManageTags, "tags.manage", CommandCategory::View),
+    entry(CommandId::ClearTagFilter, "tags.clear_filter", CommandCategory::View),
+    entry(CommandId::ToggleShelf, "shelf.toggle", CommandCategory::View),
+    entry(CommandId::ShelfAddSelection, "shelf.add", CommandCategory::Files)
+        .needs(ContextFlags::HasSelection)
+        .hidden_when(ContextFlags::TrashView | ContextFlags::SidebarFocused),
+    entry(CommandId::ShelfCopyHere, "shelf.copy_here", CommandCategory::Files)
+        .hidden_when(ContextFlags::TrashView | ContextFlags::SidebarFocused),
+    entry(CommandId::ShelfMoveHere, "shelf.move_here", CommandCategory::Files)
+        .hidden_when(ContextFlags::TrashView | ContextFlags::SidebarFocused),
+    entry(CommandId::ShelfCompressHere, "shelf.compress_here", CommandCategory::Files)
+        .hidden_when(ContextFlags::TrashView | ContextFlags::SidebarFocused),
+    entry(CommandId::ShelfClear, "shelf.clear", CommandCategory::Files),
+    entry(CommandId::OpenDiskUsage, "tools.disk_usage", CommandCategory::View),
+    entry(CommandId::ToggleFolderSizes, "view.toggle_folder_sizes", CommandCategory::View)
+        .hidden_when(ContextFlags::TrashView),
+    entry(CommandId::OpenOrganizer, "tools.organizer", CommandCategory::Files)
+        .hidden_when(ContextFlags::TrashView),
+    entry(CommandId::OpenSpeedTest, "tools.speed_test", CommandCategory::App),
+    entry(CommandId::SortByName, "view.sort_name", CommandCategory::View)
+        .hidden_when(ContextFlags::TrashView),
+    entry(CommandId::SortBySize, "view.sort_size", CommandCategory::View)
+        .hidden_when(ContextFlags::TrashView),
+    entry(CommandId::SortByModified, "view.sort_modified", CommandCategory::View)
+        .hidden_when(ContextFlags::TrashView),
+    entry(CommandId::SortByExtension, "view.sort_type", CommandCategory::View)
+        .hidden_when(ContextFlags::TrashView),
+    entry(CommandId::SortToggleDirection, "view.sort_reverse", CommandCategory::View)
+        .hidden_when(ContextFlags::TrashView),
+    entry(CommandId::SortToggleFoldersFirst, "view.sort_folders_first", CommandCategory::View)
+        .hidden_when(ContextFlags::TrashView),
+    entry(CommandId::ToggleCommandBar, "view.toggle_command_bar", CommandCategory::View),
+    entry(CommandId::SetThemeDark, "theme.dark", CommandCategory::App),
+    entry(CommandId::SetThemeLight, "theme.light", CommandCategory::App),
+    entry(CommandId::SetThemeOledBlack, "theme.oled_black", CommandCategory::App),
+    entry(CommandId::SetThemeNord, "theme.nord", CommandCategory::App),
+    entry(CommandId::SetThemeCatppuccin, "theme.catppuccin_mocha", CommandCategory::App),
+    entry(CommandId::SetThemeWarmSlate, "theme.warm_slate", CommandCategory::App),
 };
 
 } // namespace
@@ -477,6 +562,48 @@ std::string_view to_string(CommandId id) noexcept {
     case CommandId::ArchiveExtractHere: return "archive.extract_here";
     case CommandId::ReloadPlugins: return "plugins.reload";
     case CommandId::UnmountVolume: return "volume.unmount";
+    case CommandId::Duplicate: return "file.duplicate";
+    case CommandId::NewFileEmpty: return "file.new_empty";
+    case CommandId::NewFileText: return "file.new_text";
+    case CommandId::NewFileMarkdown: return "file.new_markdown";
+    case CommandId::NewFileShell: return "file.new_shell";
+    case CommandId::FolderWithSelection: return "file.folder_with_selection";
+    case CommandId::CreateSymlink: return "file.create_symlink";
+    case CommandId::PasteClipboardAsFile: return "file.paste_as_file";
+    case CommandId::RotateImageCw: return "file.rotate_cw";
+    case CommandId::RotateImageCcw: return "file.rotate_ccw";
+    case CommandId::SetAsWallpaper: return "file.set_wallpaper";
+    case CommandId::ShowProperties: return "file.properties";
+    case CommandId::ArchiveExtractSmart: return "archive.extract_smart";
+    case CommandId::ArchiveCreateZip: return "archive.create_zip";
+    case CommandId::ArchiveCreateTarZst: return "archive.create_tar_zst";
+    case CommandId::ArchiveCreateTarGz: return "archive.create_tar_gz";
+    case CommandId::ArchiveCreate7z: return "archive.create_7z";
+    case CommandId::ManageTags: return "tags.manage";
+    case CommandId::ClearTagFilter: return "tags.clear_filter";
+    case CommandId::ToggleShelf: return "shelf.toggle";
+    case CommandId::ShelfAddSelection: return "shelf.add";
+    case CommandId::ShelfCopyHere: return "shelf.copy_here";
+    case CommandId::ShelfMoveHere: return "shelf.move_here";
+    case CommandId::ShelfCompressHere: return "shelf.compress_here";
+    case CommandId::ShelfClear: return "shelf.clear";
+    case CommandId::OpenDiskUsage: return "tools.disk_usage";
+    case CommandId::ToggleFolderSizes: return "view.toggle_folder_sizes";
+    case CommandId::OpenOrganizer: return "tools.organizer";
+    case CommandId::OpenSpeedTest: return "tools.speed_test";
+    case CommandId::SortByName: return "view.sort_name";
+    case CommandId::SortBySize: return "view.sort_size";
+    case CommandId::SortByModified: return "view.sort_modified";
+    case CommandId::SortByExtension: return "view.sort_type";
+    case CommandId::SortToggleDirection: return "view.sort_reverse";
+    case CommandId::SortToggleFoldersFirst: return "view.sort_folders_first";
+    case CommandId::ToggleCommandBar: return "view.toggle_command_bar";
+    case CommandId::SetThemeDark: return "theme.dark";
+    case CommandId::SetThemeLight: return "theme.light";
+    case CommandId::SetThemeOledBlack: return "theme.oled_black";
+    case CommandId::SetThemeNord: return "theme.nord";
+    case CommandId::SetThemeCatppuccin: return "theme.catppuccin_mocha";
+    case CommandId::SetThemeWarmSlate: return "theme.warm_slate";
     }
     return "unknown";
 }

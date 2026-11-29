@@ -595,6 +595,24 @@ public:
     // shutdown()).
     [[nodiscard]] virtual Result<OpId> submit(OpRequest request) = 0;
 
+    // v0.2.0: runs a custom background file operation serialized through the queue's path-overlap
+    // scheduler and progress/event stream (used for FolderWithSelection, Organizer, ImageRotate,
+    // etc.).
+    using CustomOpRunner =
+        std::function<Result<OpResult>(const EngineOptions&, const ConflictResolver&,
+                                       const ProgressSink&, const std::stop_token&)>;
+
+    [[nodiscard]] virtual Result<OpId> submit_custom(OpKind display_kind,
+                                                     const std::vector<Path>& affected_paths,
+                                                     const Path& destination,
+                                                     const CustomOpRunner& runner) {
+        (void)display_kind;
+        (void)affected_paths;
+        (void)destination;
+        (void)runner;
+        return fail(ErrorCode::Unsupported, "custom operations not supported by this queue");
+    }
+
     // Answers a pending conflict. Errors: NotFound (unknown or already answered id; the
     // operation was cancelled), InvalidArgument (action not allowed by the Conflict, invalid
     // new_name).
@@ -683,5 +701,57 @@ private:
     std::vector<std::shared_ptr<const UndoRecord>> undo_; // oldest first
     std::vector<std::shared_ptr<const UndoRecord>> redo_; // oldest first
 };
+
+// ---------------------------------------------------------------------------------------------
+// v0.2.0 Quick File Operations (implemented in src/ops/simple_ops.cpp)
+// ---------------------------------------------------------------------------------------------
+
+enum class NewFileTemplate : std::uint8_t {
+    Empty = 0,
+    Text = 1,
+    Markdown = 2,
+    ShellScript = 3,
+};
+
+enum class ImageRotation : std::uint8_t {
+    Clockwise90 = 0,
+    CounterClockwise90 = 1,
+};
+
+struct ClipboardFilePayload {
+    bool is_png = false;
+    std::vector<std::uint8_t> bytes;
+    std::string suggested_name;
+};
+
+// Duplicates `sources` in place using KeepBoth naming (returns undoable Copy UndoRecord).
+[[nodiscard]] Result<OpResult> duplicate_items(Span<const Path> sources,
+                                               const EngineOptions& options,
+                                               const ConflictResolver& resolve = {},
+                                               const ProgressSink& progress = {},
+                                               const std::stop_token& stop = {});
+
+// Creates a new file from `tmpl` inside `directory` with a unique `name` (validates name and
+// sets mode 0755 for ShellScript).
+[[nodiscard]] Result<OpResult> create_new_file(const Path& directory, std::string_view name,
+                                               NewFileTemplate tmpl, const EngineOptions& options,
+                                               const std::stop_token& stop = {});
+
+// Creates `parent_dir / folder_name` and moves `sources` into it as a single undoable operation.
+[[nodiscard]] Result<OpResult>
+create_folder_with_selection(const Path& parent_dir, std::string_view folder_name,
+                             Span<const Path> sources, const EngineOptions& options,
+                             const ConflictResolver& resolve = {},
+                             const ProgressSink& progress = {}, const std::stop_token& stop = {});
+
+// Saves clipboard text or PNG bytes as a uniquely named file inside `directory`.
+[[nodiscard]] Result<OpResult> paste_clipboard_as_file(const Path& directory,
+                                                       const ClipboardFilePayload& payload,
+                                                       const EngineOptions& options,
+                                                       const std::stop_token& stop = {});
+
+// Rotates a JPEG or PNG image 90 degrees CW or CCW, replacing atomically via temp file.
+[[nodiscard]] Result<OpResult> rotate_image_file(const Path& image_path, ImageRotation rotation,
+                                                 const std::stop_token& stop = {});
 
 } // namespace navigator::ops
