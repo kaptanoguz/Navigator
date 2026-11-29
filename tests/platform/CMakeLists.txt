@@ -12,7 +12,9 @@ target_compile_options(navigator_runner_probe PRIVATE -Wall -Wextra -Wpedantic
     $<$<BOOL:${NAVIGATOR_WERROR}>:-Werror>)
 
 add_executable(navigator_platform_tests
+    desktop_actions_test.cpp
     desktop_test.cpp
+    file_props_test.cpp
     launcher_test.cpp
     mime_test.cpp
     mountinfo_test.cpp
