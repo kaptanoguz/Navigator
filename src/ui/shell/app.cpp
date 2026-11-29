@@ -90,6 +90,7 @@
 #include <SDL3/SDL.h>
 #include <unistd.h>
 
+#include <navigator/aliases.hpp>
 #include <navigator/appearance.hpp>
 #include <navigator/archive.hpp>
 #include <navigator/batch_rename.hpp>
@@ -106,6 +107,7 @@
 #include <navigator/plugins.hpp>
 #include <navigator/preview.hpp>
 #include <navigator/preview_service.hpp>
+#include <navigator/tags.hpp>
 #include <navigator/transfer.hpp>
 #include <navigator/trash.hpp>
 #include <navigator/ui.hpp>
@@ -397,6 +399,12 @@ struct App::Impl {
     appearance::AppearanceSettings appearance_settings;
     std::vector<appearance::ThemeScheme> custom_themes;
     bool appearance_dirty = false;
+    // v0.2.0: color tags (tags.json) and @alias definitions (aliases.json), loaded at startup and
+    // written back by flush_phase8_files() when they change.
+    tags::TagStore tag_store;
+    bool tags_dirty = false;
+    aliases::AliasStore alias_store;
+    bool aliases_dirty = false;
     ui::Palette previous_palette = ui::palette(Theme::Dark);
     ui::BatchRenameOverlay batch_rename_overlay;
     [[nodiscard]] ui::Palette resolve_palette(const std::string& theme_id,
@@ -636,6 +644,12 @@ Result<void> App::Impl::init(const AppConfig& config) {
         }
         if (auto vs = view::load_view_settings(view::view_settings_file(config_root)); vs) {
             view_settings = std::move(*vs);
+        }
+        if (auto ts = tags::load_tags(tags::tags_file(config_root)); ts) {
+            tag_store = std::move(*ts);
+        }
+        if (auto al = aliases::load_aliases(aliases::aliases_file(config_root)); al) {
+            alias_store = std::move(*al);
         }
         custom_themes = appearance::list_custom_themes(appearance::themes_dir(config_root));
         if (auto ap = appearance::load_appearance_settings(appearance::settings_file(config_root));
@@ -1101,6 +1115,14 @@ void App::Impl::flush_phase8_files() {
         appearance_dirty = false;
         (void)appearance::save_appearance_settings(appearance::settings_file(config_root),
                                                    appearance_settings);
+    }
+    if (tags_dirty) {
+        tags_dirty = false;
+        (void)tags::save_tags(tags::tags_file(config_root), tag_store);
+    }
+    if (aliases_dirty) {
+        aliases_dirty = false;
+        (void)aliases::save_aliases(aliases::aliases_file(config_root), alias_store);
     }
 }
 
