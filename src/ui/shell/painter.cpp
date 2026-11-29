@@ -81,4 +81,25 @@ void Painter::draw_highlighted(const ShapedText& text, float x, float baseline, 
     }
 }
 
+void Painter::draw_card_shadow(const RectF& rect, float radius, const Color& shadow) const {
+    renderer_->drop_shadow(rect, radius, px(14.0F), px(4.0F), shadow.with_alpha(shadow.a * 0.55F));
+}
+
+void Painter::draw_glass_highlight(const RectF& rect, float radius, const Color& highlight) const {
+    const float h = std::max(1.0F, px(1.0F));
+    const float inset = std::max(radius * 0.35F, px(2.0F));
+    const RectF strip{rect.x + inset, rect.y + h, std::max(0.0F, rect.w - (2.0F * inset)), h};
+    renderer_->fill_rect(strip, highlight);
+}
+
+void Painter::draw_card(const RectF& rect, float radius, const Palette& pal,
+                        bool glass_highlight) const {
+    draw_card_shadow(rect, radius, pal.shadow);
+    renderer_->fill_rounded_rect(rect, radius, pal.card_bg);
+    renderer_->stroke_rounded_rect(rect, radius, std::max(1.0F, std::round(px(1.0F))), pal.border);
+    if (glass_highlight) {
+        draw_glass_highlight(rect, radius, pal.glass_highlight);
+    }
+}
+
 } // namespace navigator::ui

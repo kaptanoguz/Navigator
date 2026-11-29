@@ -28,28 +28,54 @@ constexpr float kGlowRadiusX = 0.70F; // fraction of width
 constexpr float kGlowRadiusY = 0.85F; // fraction of height
 constexpr int kDownscale = 2;
 
+Color wash_color(const Palette& palette, appearance::BackdropStyle style) noexcept {
+    switch (style) {
+    case appearance::BackdropStyle::Solid: return palette.background;
+    case appearance::BackdropStyle::GlassWash: {
+        // Soft accent wash while keeping luminance near background_alt.
+        const Color tint{palette.accent.r, palette.accent.g, palette.accent.b, 1.0F};
+        return mix(palette.background_alt, tint, 0.10F);
+    }
+    case appearance::BackdropStyle::SoftTint: break;
+    }
+    // SoftTint: classic radial glow toward background_alt (Fluent soft tint).
+    return palette.background_alt;
+}
+
 } // namespace
 
-std::vector<std::uint8_t> render_backdrop(const Palette& palette, int width, int height) {
+std::vector<std::uint8_t> render_backdrop(const Palette& palette, int width, int height,
+                                          appearance::BackdropStyle style) {
     width = std::max(width, 1);
     height = std::max(height, 1);
     std::vector<std::uint8_t> pixels(static_cast<std::size_t>(width) *
                                      static_cast<std::size_t>(height) * 4U);
+    const Color glow_c = wash_color(palette, style);
     const float base[3] = {srgb_to_linear(palette.background.r),
                            srgb_to_linear(palette.background.g),
                            srgb_to_linear(palette.background.b)};
-    const float glow[3] = {srgb_to_linear(palette.background_alt.r),
-                           srgb_to_linear(palette.background_alt.g),
-                           srgb_to_linear(palette.background_alt.b)};
+    const float glow[3] = {srgb_to_linear(glow_c.r), srgb_to_linear(glow_c.g),
+                           srgb_to_linear(glow_c.b)};
     const auto fw = static_cast<float>(width);
     const auto fh = static_cast<float>(height);
+    const bool solid = style == appearance::BackdropStyle::Solid;
+    const bool glass = style == appearance::BackdropStyle::GlassWash;
     for (int y = 0; y < height; ++y) {
         const float ny = ((static_cast<float>(y) + 0.5F) / fh - kGlowCenterY) / kGlowRadiusY;
+        // Soft vertical wash for GlassWash (top highlight).
+        const float vy = static_cast<float>(y) / fh;
+        const float glass_t = glass ? std::clamp(1.0F - (vy * 1.35F), 0.0F, 1.0F) : 0.0F;
         for (int x = 0; x < width; ++x) {
-            const float nx = ((static_cast<float>(x) + 0.5F) / fw - 0.5F) / kGlowRadiusX;
-            const float d = std::min(std::sqrt((nx * nx) + (ny * ny)), 1.0F);
-            const float s = 1.0F - (d * d * (3.0F - (2.0F * d))); // 1 - smoothstep
-            const float t = s * s;
+            float t = 0.0F;
+            if (!solid) {
+                const float nx = ((static_cast<float>(x) + 0.5F) / fw - 0.5F) / kGlowRadiusX;
+                const float d = std::min(std::sqrt((nx * nx) + (ny * ny)), 1.0F);
+                const float s = 1.0F - (d * d * (3.0F - (2.0F * d))); // 1 - smoothstep
+                t = s * s;
+                if (glass) {
+                    t = std::clamp(t + (glass_t * 0.45F), 0.0F, 1.0F);
+                }
+            }
             const auto idx = ((static_cast<std::size_t>(y) * static_cast<std::size_t>(width)) +
                               static_cast<std::size_t>(x)) *
                              4U;
@@ -66,7 +92,8 @@ std::vector<std::uint8_t> render_backdrop(const Palette& palette, int width, int
 }
 
 Result<TexturePtr> make_backdrop_texture(SDL_Renderer* renderer, const Palette& palette,
-                                         int pixel_w, int pixel_h) {
+                                         int pixel_w, int pixel_h,
+                                         appearance::BackdropStyle style) {
     const int w = std::max(1, pixel_w / kDownscale);
     const int h = std::max(1, pixel_h / kDownscale);
     TexturePtr tex{
@@ -75,7 +102,7 @@ Result<TexturePtr> make_backdrop_texture(SDL_Renderer* renderer, const Palette& 
         return fail(ErrorCode::PlatformError,
                     std::string("backdrop texture creation failed: ") + SDL_GetError());
     }
-    const std::vector<std::uint8_t> pixels = render_backdrop(palette, w, h);
+    const std::vector<std::uint8_t> pixels = render_backdrop(palette, w, h, style);
     SDL_UpdateTexture(tex.get(), nullptr, pixels.data(), w * 4);
     SDL_SetTextureScaleMode(tex.get(), SDL_SCALEMODE_LINEAR);
     SDL_SetTextureBlendMode(tex.get(), SDL_BLENDMODE_BLEND);

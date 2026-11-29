@@ -57,6 +57,15 @@ public:
     range_extents(const ShapedText& text, std::size_t text_size,
                   const std::vector<std::pair<std::uint32_t, std::uint32_t>>& ranges);
 
+    // Soft card: drop shadow + filled raised surface + optional 1 px glass highlight on the top
+    // edge.
+    void draw_card(const RectF& rect, float radius, const Palette& pal,
+                   bool glass_highlight = true) const;
+    // Top-edge glass highlight strip inside a rounded card (Soft-Glass cue).
+    void draw_glass_highlight(const RectF& rect, float radius, const Color& highlight) const;
+    // Soft card shadow only (no fill).
+    void draw_card_shadow(const RectF& rect, float radius, const Color& shadow) const;
+
 private:
     Renderer* renderer_;
     text::TextRenderer* text_;
