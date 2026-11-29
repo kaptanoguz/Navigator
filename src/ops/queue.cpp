@@ -44,6 +44,9 @@ struct OpState {
     OpProgress progress;
     std::unique_ptr<Conflict> pending;        // raised, not yet withdrawn
     std::unique_ptr<ConflictDecision> answer; // resolve()'s answer to `pending`
+    // v0.2.0 submit_custom(): runs instead of run_operation_ex (pause is not supported: the
+    // runner's sub-operations only see the stop token).
+    IOperationQueue::CustomOpRunner custom;
 };
 
 struct State {
@@ -175,10 +178,16 @@ void run_one(const std::shared_ptr<State>& sp, const std::shared_ptr<OpState>& o
             {
                 const std::lock_guard l(sp->mu);
                 op->progress = p;
+                if (op->custom) { // sub-operations report id 0 and their own kind
+                    op->progress.id = op->id;
+                    op->progress.kind = op->request.kind;
+                    op->progress.origin = op->request.origin;
+                    op->progress.destination = op->request.destination;
+                }
                 OpEvent ev;
                 ev.type = OpEvent::Type::Progress;
                 ev.op = op->id;
-                ev.progress = p;
+                ev.progress = op->progress;
                 push_event(*sp, std::move(ev));
                 cb = sp->on_event;
             }
@@ -214,6 +223,9 @@ void run_one(const std::shared_ptr<State>& sp, const std::shared_ptr<OpState>& o
 
         Result<OpResult> r = [&]() -> Result<OpResult> {
             try {
+                if (op->custom) {
+                    return op->custom(op->engine, resolver, sink, op->stop.get_token());
+                }
                 return detail::run_operation_ex(op->request, op->engine, resolver, sink,
                                                 op->stop.get_token(), &hooks);
             } catch (const std::bad_alloc&) {
@@ -311,6 +323,49 @@ public:
             op->progress.destination = request.destination;
             op->progress.top_level_total = top_level_count(request);
             op->request = std::move(request);
+            const OpId id = op->id;
+            s_->ops.push_back(std::move(op));
+            s_->work_cv.notify_all();
+            return id;
+        } catch (const std::bad_alloc&) {
+            return fail(ErrorCode::OutOfMemory, "out of memory");
+        }
+    }
+
+    Result<OpId> submit_custom(OpKind display_kind, const std::vector<Path>& affected_paths,
+                               const Path& destination, const CustomOpRunner& runner) override {
+        try {
+            const std::lock_guard lock(s_->mu);
+            if (s_->shutting_down) {
+                return fail(ErrorCode::Cancelled, "the queue is shut down");
+            }
+            if (!runner) {
+                return fail(ErrorCode::InvalidArgument, "custom operation without a runner");
+            }
+            if (affected_paths.empty() && destination.empty()) {
+                return fail(ErrorCode::InvalidArgument, "custom operation touches no paths");
+            }
+            for (const Path& p : affected_paths) {
+                if (p.empty() || !p.is_absolute()) {
+                    return fail(ErrorCode::InvalidArgument, "custom operation: relative path");
+                }
+            }
+            auto op = std::make_shared<OpState>();
+            op->id = OpId{s_->next_op++};
+            op->request.kind = display_kind;
+            op->request.sources = affected_paths;
+            op->request.destination = destination;
+            op->paths = affected_paths;
+            if (!destination.empty()) {
+                op->paths.push_back(destination);
+            }
+            op->engine = s_->base;
+            op->custom = runner;
+            op->progress.id = op->id;
+            op->progress.kind = display_kind;
+            op->progress.phase = OpPhase::Queued;
+            op->progress.destination = destination;
+            op->progress.top_level_total = affected_paths.size();
             const OpId id = op->id;
             s_->ops.push_back(std::move(op));
             s_->work_cv.notify_all();

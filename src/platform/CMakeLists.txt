@@ -5,7 +5,9 @@
 
 add_library(navigator_platform STATIC
     desktop.cpp
+    desktop_actions.cpp
     errno_util.cpp
+    file_props.cpp
     git_status.cpp
     gvfs.cpp
     inotify_watcher.cpp

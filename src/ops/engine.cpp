@@ -689,6 +689,52 @@ Result<void> run_batch_rename(Context& ctx) {
 }
 
 // ---------------------------------------------------------------------------------------------
+// v0.2.0: merging sub-operation results (composite quick operations)
+// ---------------------------------------------------------------------------------------------
+
+void append_result(OpResult& into, OpResult&& part, OpKind record_kind,
+                   const Path& record_destination) {
+    into.cancelled = into.cancelled || part.cancelled;
+    into.done += part.done;
+    into.skipped += part.skipped;
+    into.failed += part.failed;
+    into.changed += part.changed;
+    into.bytes_done += part.bytes_done;
+    into.metadata_warnings += part.metadata_warnings;
+    for (ItemOutcome& item : part.items) {
+        into.items.push_back(std::move(item));
+    }
+    for (Path& p : part.untrashable) {
+        into.untrashable.push_back(std::move(p));
+    }
+    for (Path& folder : part.touched_folders) {
+        if (std::find(into.touched_folders.begin(), into.touched_folders.end(), folder) ==
+            into.touched_folders.end()) {
+            into.touched_folders.push_back(std::move(folder));
+        }
+    }
+    if (!part.record || part.record->steps.empty()) {
+        return;
+    }
+    if (!into.record) {
+        into.record = UndoRecord{};
+        into.record->kind = record_kind;
+        into.record->destination = record_destination;
+    }
+    UndoRecord& rec = *into.record;
+    for (UndoStep& step : part.record->steps) {
+        rec.steps.push_back(std::move(step));
+    }
+    rec.lossy = rec.lossy || part.record->lossy;
+    for (Path& v : part.record->volumes) {
+        if (std::find(rec.volumes.begin(), rec.volumes.end(), v) == rec.volumes.end()) {
+            rec.volumes.push_back(std::move(v));
+        }
+    }
+    rec.finished_at = std::max(rec.finished_at, part.record->finished_at);
+}
+
+// ---------------------------------------------------------------------------------------------
 // Entry points
 // ---------------------------------------------------------------------------------------------
 

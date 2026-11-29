@@ -11,8 +11,11 @@ add_library(navigator_ops STATIC
     conflict.cpp
     context.cpp
     copy.cpp
+    disk_scanner.cpp
     dir_stack.cpp
     engine.cpp
+    hash.cpp
+    image_rotate.cpp
     move.cpp
     names.cpp
     queue.cpp
@@ -33,6 +36,10 @@ target_link_libraries(navigator_ops
     PRIVATE
         navigator::options
 )
+
+# v0.2.0 RotateImage (image_rotate.cpp) re-uses the decoders already required by src/preview
+# (cmake/PreviewDependencies.cmake; libpng-dev / libjpeg-turbo8-dev are in CI's APT_BUILD_DEPS).
+target_link_libraries(navigator_ops PRIVATE PNG::PNG JPEG::JPEG)
 
 if(NAVIGATOR_HAVE_LIBARCHIVE)
     target_link_libraries(navigator_ops PRIVATE Navigator::LibArchive)

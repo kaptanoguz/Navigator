@@ -37,4 +37,12 @@ struct RunHooks {
 // was cancelled before it started (`cancelled`: every item Cancelled).
 [[nodiscard]] OpResult failed_result(const OpRequest& request, const Error& error, bool cancelled);
 
+// v0.2.0 composite operations (duplicate, folder-with-selection, organizer): appends the outcome
+// of one sub-operation to `into`: items, counters, untrashable / touched folders (deduplicated),
+// `cancelled`, and the undo steps (one merged record of `record_kind` / `record_destination`,
+// created on the first part that has one). Undo / Redo of a merged record runs each step by its
+// own kind (undo_exec.cpp), so mixed MakeDirectory + Move + Rename + Trash records are valid.
+void append_result(OpResult& into, OpResult&& part, OpKind record_kind,
+                   const Path& record_destination);
+
 } // namespace navigator::ops::detail

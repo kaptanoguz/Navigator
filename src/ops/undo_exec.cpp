@@ -158,7 +158,15 @@ void undo_step(Context& ctx, const UndoStep& s, std::vector<UndoStep>& redo) {
         return;
     }
     case OpKind::MakeDirectory: {
-        if (auto changed = verify(at, s.after)) {
+        // Identity only (kind + FileId): the folder's mtime changes whenever the same record's
+        // later steps move items into it and their undo moves them out again (v0.2.0 composite
+        // records: FolderWithSelection, organizer). rmdir below still refuses anything that is
+        // not empty (S1c), so nothing the user put there is ever touched.
+        ItemGuard identity = s.after;
+        if (struct stat cur{}; lstat_path(at, cur) == 0 && S_ISDIR(cur.st_mode)) {
+            identity.mtime = to_timestamp(cur.st_mtim);
+        }
+        if (auto changed = verify(at, identity)) {
             ctx.finish_item(std::move(*changed));
             return;
         }
