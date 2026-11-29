@@ -27,6 +27,10 @@ add_executable(navigator_ui_tests
     workspace_logic_test.cpp
     workspace_test.cpp
 )
+# Wave 1 / Wave 2 parallel test extension slots (see AGENTS.md).
+include(cmake/tests_menu.cmake)
+include(cmake/tests_theme.cmake)
+include(cmake/tests_views.cmake)
 target_link_libraries(navigator_ui_tests
     PRIVATE
         navigator::ui

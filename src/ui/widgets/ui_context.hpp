@@ -96,6 +96,48 @@ struct Intent {
         ToggleGroup,    // tab, index = bucket id
         TreeToggle,     // tab, path = folder path
         TreeClickRow,   // tab, row = tree row index, mods, additive = activate/double-click
+        // Phase 12 (v0.2.0): context menu, tags, shelf, disk usage, properties, organizer, theme.
+        OpenContextMenu,          // tab, index = menu::MenuKind, x/y = anchor, text = payload
+        ToggleTagOnSelection,     // text = tag_id
+        FilterByTag,              // text = tag_id (empty clears filter)
+        SidebarTagMenu,           // text = tag_id, x/y = anchor
+        CreateTag,                // text = tag_name, index = packed RGBA8 color
+        UpdateTag,                // text = tag_id, text2 = new_name, index = packed RGBA8 color
+        DeleteTag,                // text = tag_id
+        CloseTagsPopup,           // closes tags management popup
+        ShelfAddPaths,            // adds paths from active selection / path
+        ShelfRemoveAt,            // index = shelf item index
+        ShelfReorder,             // row = from index, row_last = to index
+        ShelfOpenItem,            // index = shelf item index, additive = new tab
+        ShelfItemMenu,            // index = shelf item index, x/y = anchor
+        DiskUsageDrillDown,       // path = child folder path
+        DiskUsageUp,              // navigate up inside treemap hierarchy
+        DiskUsageRescan,          // restart scan on current root
+        DiskUsageCancel,          // stop running disk scan
+        DiskUsageOpenPath,        // path = open folder/file in browser
+        DiskUsageClose,           // close disk usage tab/overlay
+        PropertiesSelectTab,      // index = 0 (General), 1 (Permissions), 2 (Hashes)
+        PropertiesApplyMode,      // index = octal bits (07777), additive = recursive
+        PropertiesStartHash,      // start async hash computation
+        PropertiesCancelHash,     // cancel running hash computation
+        PropertiesRefreshLockers, // rescan /proc/*/fd for locking processes
+        PropertiesToggleTag,      // text = tag_id
+        PropertiesClose,          // close properties panel
+        OrganizerPreview,         // compute dry-run organizer preview
+        OrganizerApply,           // apply previewed organizer plan
+        OrganizerUndo,            // undo last organizer batch
+        OrganizerSaveRules,       // persist edited organizer rules
+        OrganizerClose,           // close folder organizer view
+        SetThemeId,               // text = theme_id
+        SetBackdropStyle,         // index = appearance::BackdropStyle
+        SetAccentColor,           // index = packed RGBA8, additive = clear override when false
+        SetFollowSystemAccent,    // additive = follow desktop accent
+        SetIconPack,              // text = icon pack name (empty = built-in)
+        SetShowCommandBar,        // additive = visible
+        SetAddressBarCommands,    // additive = enabled
+        SpeedTestStart,           // path = target dir
+        SpeedTestCancel,          // cancel speed test
+        SpeedTestClose,           // close speed test view
     };
     Kind kind = Kind::ClickRow;
     // The tab whose model a list intent applies to (layout::TabId value); set by the view.
@@ -107,6 +149,7 @@ struct Intent {
     double min_fraction = 0.0;
     DropTarget drop;
     std::string text;
+    std::string text2;
     std::size_t row = 0;
     std::size_t row_last = 0;
     Modifiers mods = Modifiers::None;
@@ -163,6 +206,29 @@ enum class WidgetId : std::uint16_t {
     HeaderDrag,  // column header drag-to-reorder
     GroupHeader, // + index: collapsible group header
     TreeChevron, // + index: tree disclosure chevron
+    // Phase 12 (v0.2.0).
+    CommandBarBtn,       // + index: top command bar button
+    ShelfToggle,         // shelf strip toggle
+    ShelfRow,            // + index: item on shelf
+    ShelfAction,         // + index: Copy Here / Move Here / Compress / Clear
+    TreemapTile,         // + index: treemap tile
+    TreemapListRow,      // + index: largest-items list row
+    TreemapCrumb,        // + index: treemap breadcrumb
+    PropsTab,            // + index: Properties tab
+    PropsPermCheck,      // + index: POSIX permission bit checkbox
+    PropsHashBtn,        // + index: hash copy/compute/cancel button
+    PropsCompareField,   // hash paste-to-compare input
+    OrganizerRule,       // + index: rule row
+    OrganizerPreviewRow, // + index: dry-run preview row
+    OrganizerBtn,        // + index: organizer action button
+    TagRow,              // + index: tag item in popup/sidebar
+    TagColorSwatch,      // + index: color swatch picker
+    TagNameField,        // tag rename/create text field
+    TagActionBtn,        // + index: create/save/delete tag button
+    ThemeCard,           // + index: appearance theme card
+    AccentSwatch,        // + index: appearance accent swatch
+    BackdropBtn,         // + index: backdrop style selector
+    SpeedTestBtn,        // + index: speed test start/cancel button
 };
 
 } // namespace navigator::ui

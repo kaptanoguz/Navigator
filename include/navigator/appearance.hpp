@@ -80,6 +80,44 @@ struct ThemeScheme {
 
 inline constexpr std::string_view kBuiltinDarkId = "dark";
 inline constexpr std::string_view kBuiltinLightId = "light";
+inline constexpr std::string_view kBuiltinBlackId = "oled_black";
+inline constexpr std::string_view kBuiltinNordId = "nord";
+inline constexpr std::string_view kBuiltinCatppuccinId = "catppuccin_mocha";
+inline constexpr std::string_view kBuiltinSlateId = "warm_slate";
+
+[[nodiscard]] constexpr bool is_builtin_theme_id(std::string_view id) noexcept {
+    return id == kBuiltinDarkId || id == kBuiltinLightId || id == kBuiltinBlackId ||
+           id == kBuiltinNordId || id == kBuiltinCatppuccinId || id == kBuiltinSlateId;
+}
+
+enum class BackdropStyle : std::uint8_t {
+    Solid = 0,
+    SoftTint = 1,
+    GlassWash = 2,
+};
+
+[[nodiscard]] constexpr std::string_view to_string(BackdropStyle style) noexcept {
+    switch (style) {
+    case BackdropStyle::Solid: return "solid";
+    case BackdropStyle::SoftTint: return "soft_tint";
+    case BackdropStyle::GlassWash: return "glass_wash";
+    }
+    return "soft_tint";
+}
+
+[[nodiscard]] constexpr std::optional<BackdropStyle>
+parse_backdrop(std::string_view name) noexcept {
+    if (name == "solid") {
+        return BackdropStyle::Solid;
+    }
+    if (name == "soft_tint") {
+        return BackdropStyle::SoftTint;
+    }
+    if (name == "glass_wash") {
+        return BackdropStyle::GlassWash;
+    }
+    return std::nullopt;
+}
 
 // ---------------------------------------------------------------------------------------------
 // Appearance settings (persisted in <config_root>/settings.json)
@@ -147,6 +185,13 @@ struct AppearanceSettings {
     int corner_radius_dp = kDefaultCornerRadiusDp;
     bool animations = true;
     bool alternating_rows = true;
+    // v0.2.0 visual & workflow preferences (defaulted for backwards-compatible JSON).
+    BackdropStyle backdrop = BackdropStyle::SoftTint;
+    std::optional<Rgba8> accent_override;
+    bool follow_system_accent = false;
+    std::string icon_pack; // empty = built-in Lucide-inspired vector icons
+    bool show_command_bar = true;
+    bool address_bar_commands = true;
 
     friend bool operator==(const AppearanceSettings&, const AppearanceSettings&) = default;
 };
@@ -174,6 +219,10 @@ inline constexpr std::string_view kThemesDirName = "themes";
 
 [[nodiscard]] inline Path themes_dir(const Path& config_root) {
     return config_root / kThemesDirName;
+}
+
+[[nodiscard]] inline Path theme_icons_dir(const Path& config_root, std::string_view theme_name) {
+    return themes_dir(config_root) / Path(theme_name) / "icons";
 }
 
 // Lenient JSON serialization/deserialization for AppearanceSettings (unknown fields ignored).

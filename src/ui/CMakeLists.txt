@@ -123,6 +123,11 @@ add_library(navigator_ui STATIC
 )
 add_library(navigator::ui ALIAS navigator_ui)
 
+# Wave 1 / Wave 2 parallel extension slots (see AGENTS.md).
+include(cmake/sources_menu.cmake)
+include(cmake/sources_theme.cmake)
+include(cmake/sources_views.cmake)
+
 # Internal headers are included as "theme/theme.hpp", "text/font.hpp", ... (tests use them too).
 target_include_directories(navigator_ui PUBLIC $<BUILD_INTERFACE:${CMAKE_CURRENT_SOURCE_DIR}>)
 

@@ -48,7 +48,11 @@ namespace navigator {
 //   1370-1389  command palette, settings, keymap editor, context menu (Phase 8)
 //   1390-1399  Open With (Phase 8)
 //   1400-1429  view modes, zoom, grouping, tree and view lock (Phase 9A)
-//   1430+      reserved for later phases
+//   1430-1449  batch rename, appearance, Miller columns, content search, plugins, GVfs (Phase
+//              9B / Phase 10)
+//   1450-1499  v0.2.0 file extras, archives, tags, shelf, disk usage, organizer, sort, themes
+//              (Phase 12)
+//   1500+      reserved for later phases
 // Every id except None is registered by register_builtin_commands() and appears in the palette.
 // `arg` meanings are listed per id; "arg: 0" means the command ignores it.
 enum class CommandId : std::uint32_t {
@@ -383,6 +387,52 @@ enum class CommandId : std::uint32_t {
         1442,             // "archive.extract_here"  extract selected archive(s) into current dir
     ReloadPlugins = 1443, // "plugins.reload"        reload C ABI plugins from plugin_dir
     UnmountVolume = 1444, // "volume.unmount"        unmount selected GVfs mount in sidebar
+
+    // Phase 12 (v0.2.0): quick file actions, properties, archives, tags, shelf, tools, sort,
+    // command bar, and themes. arg: 0 for all.
+    Duplicate = 1450,            // "file.duplicate"            duplicate selection with KeepBoth
+    NewFileEmpty = 1451,         // "file.new_empty"            create empty file in active dir
+    NewFileText = 1452,          // "file.new_text"             create .txt file in active dir
+    NewFileMarkdown = 1453,      // "file.new_markdown"         create .md file in active dir
+    NewFileShell = 1454,         // "file.new_shell"            create executable .sh template
+    FolderWithSelection = 1455,  // "file.folder_with_selection" move selection into a new folder
+    CreateSymlink = 1456,        // "file.create_symlink"       create symlink in current folder
+    PasteClipboardAsFile = 1457, // "file.paste_as_file"       save clipboard text/image as file
+    RotateImageCw = 1458,        // "file.rotate_cw"           rotate selected image(s) 90° CW
+    RotateImageCcw = 1459,       // "file.rotate_ccw"          rotate selected image(s) 90° CCW
+    SetAsWallpaper = 1460,       // "file.set_wallpaper"       set selected image as wallpaper
+    ShowProperties = 1461,       // "file.properties"          open Properties/Hashes panel
+    ArchiveExtractSmart = 1465,  // "archive.extract_smart"    smart extract archive (single root vs
+                                 //                            subfolder)
+    ArchiveCreateZip = 1466,     // "archive.create_zip"       compress selection to .zip
+    ArchiveCreateTarZst = 1467,  // "archive.create_tar_zst"   compress selection to .tar.zst
+    ArchiveCreateTarGz = 1468,   // "archive.create_tar_gz"    compress selection to .tar.gz
+    ArchiveCreate7z = 1469,      // "archive.create_7z"        compress selection to .7z
+    ManageTags = 1472,           // "tags.manage"              open Tags management popup
+    ClearTagFilter = 1473,       // "tags.clear_filter"        clear active sidebar tag filter
+    ToggleShelf = 1476,          // "shelf.toggle"             show/hide Staging Shelf
+    ShelfAddSelection = 1477,    // "shelf.add"                add selection to Staging Shelf
+    ShelfCopyHere = 1478,        // "shelf.copy_here"          copy shelf items into active dir
+    ShelfMoveHere = 1479,        // "shelf.move_here"          move shelf items into active dir
+    ShelfCompressHere = 1480,    // "shelf.compress_here"      compress shelf items into active dir
+    ShelfClear = 1481,           // "shelf.clear"              empty Staging Shelf
+    OpenDiskUsage = 1482,        // "tools.disk_usage"         open Disk Usage & Treemap view
+    ToggleFolderSizes = 1483,    // "view.toggle_folder_sizes" toggle on-demand folder size column
+    OpenOrganizer = 1484,        // "tools.organizer"          open Folder Organizer view
+    OpenSpeedTest = 1485,        // "tools.speed_test"         open built-in Speed Test view
+    SortByName = 1486,           // "view.sort_name"           sort active tab by Name
+    SortBySize = 1487,           // "view.sort_size"           sort active tab by Size
+    SortByModified = 1488,       // "view.sort_modified"       sort active tab by Modified date
+    SortByExtension = 1489,      // "view.sort_type"           sort active tab by Type/Extension
+    SortToggleDirection = 1490,  // "view.sort_reverse"        toggle ascending/descending sort
+    SortToggleFoldersFirst = 1491, // "view.sort_folders_first" toggle folders-first sorting
+    ToggleCommandBar = 1492,       // "view.toggle_command_bar"  show/hide top Command Bar
+    SetThemeDark = 1493,           // "theme.dark"               switch theme to Dark
+    SetThemeLight = 1494,          // "theme.light"              switch theme to Light
+    SetThemeOledBlack = 1495,      // "theme.oled_black"         switch theme to OLED Black
+    SetThemeNord = 1496,           // "theme.nord"               switch theme to Nord
+    SetThemeCatppuccin = 1497,     // "theme.catppuccin_mocha"   switch theme to Catppuccin Mocha
+    SetThemeWarmSlate = 1498,      // "theme.warm_slate"         switch theme to Warm Slate
 };
 
 // Bit flags for the `arg` of CopyPath. Unknown bits are ignored (reserved).

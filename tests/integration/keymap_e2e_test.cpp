@@ -1561,6 +1561,9 @@ std::map<std::string, Check> effect_checks() {
     checks["file.open_terminal_here"] = shell_only;
     checks["view.mode_columns"] = shell_only;
     checks["search.content"] = shell_only;
+    // Phase 12 (v0.2.0): duplicate & properties run at shell level.
+    checks["file.duplicate"] = shell_only;
+    checks["file.properties"] = shell_only;
     checks["pane.close"] = [](Scene& s, const Command& c) {
         REQUIRE(s.exec(c)); // the only pane: no-op
         s.settle();
@@ -1591,9 +1594,9 @@ std::map<std::string, Check> effect_checks() {
 
 TEST_CASE("docs/keymap.md and load_default_keymap agree row for row", "[keymap][e2e]") {
     const DocTables doc = read_doc();
-    // Phase 0, Phase 2, Phase 3, Phase 4, Phase 5, Phase 6, Phase 7, Phase 8, Phase 9 and Phase 10
-    // tables.
-    CHECK(doc.per_phase.size() == 10);
+    // Phase 0, Phase 2, Phase 3, Phase 4, Phase 5, Phase 6, Phase 7, Phase 8, Phase 9, Phase 10
+    // and Phase 12 tables.
+    CHECK(doc.per_phase.size() == 11);
     CHECK(doc.per_phase.at(0) == 3);
     CHECK(doc.per_phase.at(2) == 25);
     CHECK(doc.per_phase.at(3) == 21);
@@ -1604,7 +1607,8 @@ TEST_CASE("docs/keymap.md and load_default_keymap agree row for row", "[keymap][
     CHECK(doc.per_phase.at(8) == 8);
     CHECK(doc.per_phase.at(9) == 11);
     CHECK(doc.per_phase.at(10) == 3);
-    REQUIRE(doc.bound.size() == 94); // 91 through Phase 9 + 3 Phase 10 chords
+    CHECK(doc.per_phase.at(12) == 2);
+    REQUIRE(doc.bound.size() == 96); // 94 through Phase 10 + 2 Phase 12 chords
     Keymap keymap;
     REQUIRE(load_default_keymap(keymap));
     const Span<const KeyBinding> bindings = keymap.bindings();
@@ -1691,8 +1695,48 @@ TEST_CASE("docs/keymap.md and load_default_keymap agree row for row", "[keymap][
                                                  "settings.appearance",
                                                  "archive.extract_here",
                                                  "plugins.reload",
-                                                 "volume.unmount"});
-    REQUIRE(doc.unbound.size() == 53);
+                                                 "volume.unmount",
+                                                 "file.new_empty",
+                                                 "file.new_text",
+                                                 "file.new_markdown",
+                                                 "file.new_shell",
+                                                 "file.folder_with_selection",
+                                                 "file.create_symlink",
+                                                 "file.paste_as_file",
+                                                 "file.rotate_cw",
+                                                 "file.rotate_ccw",
+                                                 "file.set_wallpaper",
+                                                 "archive.extract_smart",
+                                                 "archive.create_zip",
+                                                 "archive.create_tar_zst",
+                                                 "archive.create_tar_gz",
+                                                 "archive.create_7z",
+                                                 "tags.manage",
+                                                 "tags.clear_filter",
+                                                 "shelf.toggle",
+                                                 "shelf.add",
+                                                 "shelf.copy_here",
+                                                 "shelf.move_here",
+                                                 "shelf.compress_here",
+                                                 "shelf.clear",
+                                                 "tools.disk_usage",
+                                                 "view.toggle_folder_sizes",
+                                                 "tools.organizer",
+                                                 "tools.speed_test",
+                                                 "view.sort_name",
+                                                 "view.sort_size",
+                                                 "view.sort_modified",
+                                                 "view.sort_type",
+                                                 "view.sort_reverse",
+                                                 "view.sort_folders_first",
+                                                 "view.toggle_command_bar",
+                                                 "theme.dark",
+                                                 "theme.light",
+                                                 "theme.oled_black",
+                                                 "theme.nord",
+                                                 "theme.catppuccin_mocha",
+                                                 "theme.warm_slate"});
+    REQUIRE(doc.unbound.size() == 93);
     for (const DocRow& row : doc.unbound) {
         if (row.command == "ops.toggle_panel") {
             continue; // bound by Phase 8 table
@@ -1753,7 +1797,7 @@ TEST_CASE("Every default chord resolves to its command and has its effect on the
           "Ctrl+Alt+N", "Ctrl+Shift+F3", "Ctrl+F6", "Ctrl+Alt+T", "Shift+Enter", "Ctrl+Shift+B",
           "Ctrl+Alt+L", "Ctrl+Shift+U", "Alt+D", "Ctrl+Alt+C", "Ctrl+Alt+E", "Alt+E", "Ctrl+Alt+F",
           "Alt+F", "Ctrl+Alt+Shift+E", "Shift+F", "Shift+Space", "Alt+Space", "Ctrl+Shift+Space",
-          "Alt+Enter", "Shift+KeypadEnter", "Ctrl+Alt+KeypadEnter"}) {
+          "Shift+KeypadEnter", "Ctrl+Alt+KeypadEnter"}) {
         INFO(text);
         CHECK_FALSE(resolve_command(keymap, registry, chord_of(text)));
     }

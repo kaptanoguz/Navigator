@@ -412,4 +412,51 @@ public:
 [[nodiscard]] Result<std::unique_ptr<ISingleInstanceServer>>
 create_single_instance_server(const Path& socket_path);
 
+// ---------------------------------------------------------------------------------------------
+// v0.2.0 Desktop Actions: Wallpaper & Safe Address-Bar Commands (src/platform/desktop_actions.cpp)
+// ---------------------------------------------------------------------------------------------
+
+enum class DesktopEnvironment : std::uint8_t {
+    Unknown = 0,
+    Gnome = 1,
+    Cinnamon = 2,
+    Kde = 3,
+    Xfce = 4,
+    Mate = 5,
+};
+
+[[nodiscard]] constexpr std::string_view to_string(DesktopEnvironment env) noexcept {
+    switch (env) {
+    case DesktopEnvironment::Unknown: return "unknown";
+    case DesktopEnvironment::Gnome: return "gnome";
+    case DesktopEnvironment::Cinnamon: return "cinnamon";
+    case DesktopEnvironment::Kde: return "kde";
+    case DesktopEnvironment::Xfce: return "xfce";
+    case DesktopEnvironment::Mate: return "mate";
+    }
+    return "unknown";
+}
+
+// Detects the desktop environment from XDG_CURRENT_DESKTOP / DESKTOP_SESSION strings. Pure.
+[[nodiscard]] DesktopEnvironment
+detect_desktop_environment(std::string_view xdg_current_desktop,
+                           std::string_view desktop_session = {}) noexcept;
+
+// Reads current environment variables and returns detected DesktopEnvironment.
+[[nodiscard]] DesktopEnvironment detect_desktop_environment() noexcept;
+
+// Sets the desktop wallpaper to `image_path` (must be an existing absolute regular file) using
+// safe `IProcessRunner` invocations (`gsettings`, `plasma-apply-wallpaperimage`, `xfconf-query`).
+[[nodiscard]] Result<void> set_desktop_wallpaper(const Path& image_path, IProcessRunner& runner,
+                                                 DesktopEnvironment desktop,
+                                                 const std::stop_token& stop = {});
+[[nodiscard]] Result<void> set_desktop_wallpaper(const Path& image_path,
+                                                 const std::stop_token& stop = {});
+
+// Launches an address-bar command (`argv` via `IAppLauncher`, never `sh -c`) inside `working_dir`.
+[[nodiscard]] Result<void> run_address_command(Span<const std::string> argv,
+                                               const Path& working_dir, IAppLauncher& launcher);
+[[nodiscard]] Result<void> run_address_command(Span<const std::string> argv,
+                                               const Path& working_dir);
+
 } // namespace navigator::platform

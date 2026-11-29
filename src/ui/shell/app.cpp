@@ -3993,6 +3993,7 @@ void App::Impl::apply_intents() {
                 }
             }
             break;
+        default: break;
         }
     }
 }

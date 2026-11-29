@@ -7,6 +7,7 @@
 #pragma once
 
 #include <cstdint>
+#include <string_view>
 
 #include <navigator/appearance.hpp>
 #include <navigator/ui.hpp>
@@ -104,9 +105,20 @@ struct Palette {
     Color chip_text; // text on `chip` over the chrome background; >= 4.5:1
     // Outline of an unchecked checkbox (a control state: >= 3:1 on popups and surfaces).
     Color control_border;
+
+    // v0.2.0 Fluent / Soft-Glass theme tokens.
+    Color backdrop_wash;
+    Color card_bg;
+    Color divider;
+    Color toolbar_bg;
+    Color tag_dot_border;
+    Color glass_highlight;
+    Color success;
+    Color success_surface;
 };
 
 [[nodiscard]] const Palette& palette(Theme theme) noexcept;
+[[nodiscard]] const Palette& builtin_palette(std::string_view theme_id) noexcept;
 [[nodiscard]] Palette palette_from_scheme(const appearance::ThemeScheme& scheme) noexcept;
 [[nodiscard]] Palette mix(const Palette& a, const Palette& b, float t) noexcept;
 [[nodiscard]] Theme toggled(Theme theme) noexcept;

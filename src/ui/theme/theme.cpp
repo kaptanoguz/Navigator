@@ -58,6 +58,14 @@ constexpr Palette kDark{
     .chip = Color{0.557F, 0.651F, 1.0F, 0.16F},
     .chip_text = rgb(0xB4C3FF),
     .control_border = rgb(0x737A8C),
+    .backdrop_wash = Color{0.557F, 0.651F, 1.0F, 0.055F},
+    .card_bg = rgb(0x1B1F27),
+    .divider = Color{1.0F, 1.0F, 1.0F, 0.08F},
+    .toolbar_bg = rgb(0x151820),
+    .tag_dot_border = Color{1.0F, 1.0F, 1.0F, 0.24F},
+    .glass_highlight = Color{1.0F, 1.0F, 1.0F, 0.06F},
+    .success = rgb(0x52D681),
+    .success_surface = rgb(0x162920),
 };
 
 // Light: cool paper white, ink near-black, accent deepened for contrast on white.
@@ -108,6 +116,14 @@ constexpr Palette kLight{
     .chip = Color{0.247F, 0.388F, 0.859F, 0.12F},
     .chip_text = rgb(0x2C49B8),
     .control_border = rgb(0x868C99),
+    .backdrop_wash = Color{0.247F, 0.388F, 0.859F, 0.045F},
+    .card_bg = rgb(0xF9FAFC),
+    .divider = Color{0.07F, 0.09F, 0.16F, 0.08F},
+    .toolbar_bg = rgb(0xF1F3F7),
+    .tag_dot_border = Color{0.0F, 0.0F, 0.0F, 0.18F},
+    .glass_highlight = Color{1.0F, 1.0F, 1.0F, 0.65F},
+    .success = rgb(0x1A8749),
+    .success_surface = rgb(0xEAF7EF),
 };
 
 } // namespace
@@ -143,6 +159,13 @@ Color mix(const Color& a, const Color& b, float t) noexcept {
 }
 
 const Palette& palette(Theme theme) noexcept { return theme == Theme::Light ? kLight : kDark; }
+
+const Palette& builtin_palette(std::string_view theme_id) noexcept {
+    if (theme_id == appearance::kBuiltinLightId) {
+        return kLight;
+    }
+    return kDark;
+}
 
 Palette palette_from_scheme(const appearance::ThemeScheme& scheme) noexcept {
     Palette p = palette(scheme.base);
@@ -238,6 +261,14 @@ Palette mix(const Palette& a, const Palette& b, float t) noexcept {
         .chip = mix(a.chip, b.chip, t),
         .chip_text = mix(a.chip_text, b.chip_text, t),
         .control_border = mix(a.control_border, b.control_border, t),
+        .backdrop_wash = mix(a.backdrop_wash, b.backdrop_wash, t),
+        .card_bg = mix(a.card_bg, b.card_bg, t),
+        .divider = mix(a.divider, b.divider, t),
+        .toolbar_bg = mix(a.toolbar_bg, b.toolbar_bg, t),
+        .tag_dot_border = mix(a.tag_dot_border, b.tag_dot_border, t),
+        .glass_highlight = mix(a.glass_highlight, b.glass_highlight, t),
+        .success = mix(a.success, b.success, t),
+        .success_surface = mix(a.success_surface, b.success_surface, t),
     };
 }
 
@@ -247,11 +278,15 @@ Palette dimmed(const Palette& p, Theme theme) noexcept {
         // White cards would barely move toward #F5F6F8 (about 1.03:1): go a step below it.
         d.surface = mix(p.background, rgb(0xDCE0E7), 0.30F);
         d.surface_raised = mix(p.surface_raised, p.background, 0.6F);
+        d.card_bg = mix(p.card_bg, p.background, 0.5F);
+        d.toolbar_bg = mix(p.toolbar_bg, p.background, 0.5F);
         d.text_primary = mix(p.text_primary, p.text_secondary, 0.40F);
         d.text_secondary = mix(p.text_secondary, p.text_muted, 0.25F);
     } else {
         d.surface = mix(p.background, rgb(0x08090C), 0.25F);
         d.surface_raised = mix(p.surface_raised, p.background, 0.5F);
+        d.card_bg = mix(p.card_bg, p.background, 0.45F);
+        d.toolbar_bg = mix(p.toolbar_bg, p.background, 0.45F);
         d.text_primary = mix(p.text_primary, p.text_secondary, 0.40F);
         d.text_secondary = mix(p.text_secondary, p.text_muted, 0.30F);
     }

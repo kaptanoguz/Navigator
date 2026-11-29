@@ -541,6 +541,49 @@ bool Workspace::execute(const Command& command) {
     case CommandId::FontSizeDecrease:
     case CommandId::FontSizeReset:
     case CommandId::OpenAppearanceSettings:
+    // Phase 12 (v0.2.0): shell-level commands.
+    case CommandId::Duplicate:
+    case CommandId::NewFileEmpty:
+    case CommandId::NewFileText:
+    case CommandId::NewFileMarkdown:
+    case CommandId::NewFileShell:
+    case CommandId::FolderWithSelection:
+    case CommandId::CreateSymlink:
+    case CommandId::PasteClipboardAsFile:
+    case CommandId::RotateImageCw:
+    case CommandId::RotateImageCcw:
+    case CommandId::SetAsWallpaper:
+    case CommandId::ShowProperties:
+    case CommandId::ArchiveExtractSmart:
+    case CommandId::ArchiveCreateZip:
+    case CommandId::ArchiveCreateTarZst:
+    case CommandId::ArchiveCreateTarGz:
+    case CommandId::ArchiveCreate7z:
+    case CommandId::ManageTags:
+    case CommandId::ClearTagFilter:
+    case CommandId::ToggleShelf:
+    case CommandId::ShelfAddSelection:
+    case CommandId::ShelfCopyHere:
+    case CommandId::ShelfMoveHere:
+    case CommandId::ShelfCompressHere:
+    case CommandId::ShelfClear:
+    case CommandId::OpenDiskUsage:
+    case CommandId::ToggleFolderSizes:
+    case CommandId::OpenOrganizer:
+    case CommandId::OpenSpeedTest:
+    case CommandId::SortByName:
+    case CommandId::SortBySize:
+    case CommandId::SortByModified:
+    case CommandId::SortByExtension:
+    case CommandId::SortToggleDirection:
+    case CommandId::SortToggleFoldersFirst:
+    case CommandId::ToggleCommandBar:
+    case CommandId::SetThemeDark:
+    case CommandId::SetThemeLight:
+    case CommandId::SetThemeOledBlack:
+    case CommandId::SetThemeNord:
+    case CommandId::SetThemeCatppuccin:
+    case CommandId::SetThemeWarmSlate:
     case CommandId::None:
     case CommandId::Quit:
     case CommandId::ToggleFpsOverlay:
