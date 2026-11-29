@@ -7,6 +7,7 @@
 #include <utility>
 
 #include <navigator/i18n.hpp>
+#include <navigator/menu.hpp>
 
 #include "widgets/icons.hpp"
 
@@ -561,11 +562,14 @@ void WorkspaceView::draw(const ShellFrame& f) {
                 for (const TabSlot& t : s->slots) {
                     if (t.active) {
                         const RectF v = intersect(t.rect, s->tabs);
-                        open_tab_menu(f, t.id, std::max(v.x, s->tabs.x),
-                                      t.rect.bottom() + p.px(4.0F));
-                        popup_.pointer_moved = false; // keyboard: the pointer does not steer
-                        popup_.last_px = ptr.x;
-                        popup_.last_py = ptr.y;
+                        Intent cm;
+                        cm.kind = Intent::Kind::OpenContextMenu;
+                        cm.tab = t.id.value;
+                        cm.pane = s->pane;
+                        cm.index = static_cast<std::size_t>(menu::MenuKind::Tab);
+                        cm.x = std::max(v.x, s->tabs.x);
+                        cm.y = t.rect.bottom() + p.px(4.0F);
+                        f.intents.push_back(std::move(cm));
                     }
                 }
             }
@@ -752,7 +756,14 @@ void WorkspaceView::draw_strip(const ShellFrame& f, Strip& s, const Palette& pal
             f.queue.enqueue(CommandId::CloseTab, t.id.value);
         }
         if (ptr.right_pressed && !dragging) {
-            open_tab_menu(f, t.id, ptr.x, ptr.y);
+            Intent cm;
+            cm.kind = Intent::Kind::OpenContextMenu;
+            cm.tab = t.id.value;
+            cm.pane = s.pane;
+            cm.index = static_cast<std::size_t>(menu::MenuKind::Tab);
+            cm.x = ptr.x;
+            cm.y = ptr.y;
+            f.intents.push_back(std::move(cm));
         }
     }
 
@@ -846,10 +857,20 @@ void WorkspaceView::draw_strip(const ShellFrame& f, Strip& s, const Palette& pal
         over_widget = over_widget || contains(s.theme, ptr.x, ptr.y);
     }
 
-    // Double-click on empty strip space opens a new tab.
-    if (!blocked && !dragging && ptr.pressed && ptr.clicks >= 2 && !over_widget &&
-        contains(s.rect, ptr.x, ptr.y) && active_ == WidgetId::None) {
-        f.queue.enqueue(CommandId::NewTab, NewTabArg::None);
+    // Double-click on empty strip space opens a new tab; right-click opens the tab bar menu.
+    if (!blocked && !dragging && !over_widget && contains(s.rect, ptr.x, ptr.y) &&
+        active_ == WidgetId::None) {
+        if (ptr.pressed && ptr.clicks >= 2) {
+            f.queue.enqueue(CommandId::NewTab, NewTabArg::None);
+        } else if (ptr.right_pressed) {
+            Intent cm;
+            cm.kind = Intent::Kind::OpenContextMenu;
+            cm.pane = s.pane;
+            cm.index = static_cast<std::size_t>(menu::MenuKind::TabBar);
+            cm.x = ptr.x;
+            cm.y = ptr.y;
+            f.intents.push_back(std::move(cm));
+        }
     }
 }
 

@@ -5,6 +5,7 @@
 #include <cmath>
 
 #include <navigator/i18n.hpp>
+#include <navigator/menu.hpp>
 
 #include "browser/format.hpp"
 #include "i18n/catalog.hpp"
@@ -196,6 +197,32 @@ void TrashView::draw(const TrashFrame& f) {
             }
         }
         hover_ = row_under;
+    }
+    if (ptr.right_pressed && in_body && active_ == WidgetId::None) {
+        if (row_under != kNone) {
+            if (!m.is_selected(row_under)) {
+                Intent sel;
+                sel.kind = Intent::Kind::TrashClickRow;
+                sel.row = row_under;
+                sel.mods = Modifiers::None;
+                f.intents.push_back(sel);
+            }
+            Intent cm;
+            cm.kind = Intent::Kind::OpenContextMenu;
+            cm.tab = f.tab;
+            cm.index = static_cast<std::size_t>(menu::MenuKind::TrashRow);
+            cm.x = ptr.x;
+            cm.y = ptr.y;
+            f.intents.push_back(std::move(cm));
+        } else {
+            Intent cm;
+            cm.kind = Intent::Kind::OpenContextMenu;
+            cm.tab = f.tab;
+            cm.index = static_cast<std::size_t>(menu::MenuKind::TrashBackground);
+            cm.x = ptr.x;
+            cm.y = ptr.y;
+            f.intents.push_back(std::move(cm));
+        }
     }
     if (ptr.pressed && in_body && active_ == WidgetId::None) {
         active_ = WidgetId::TrashRows;

@@ -1,3 +1,15 @@
-// Extension slot for Wave 1 / Wave 2 Gemini menu & browser i18n strings.
-// Add rows in the form:
-//   Entry{"key.name", "English text", "Türkçe metin"},
+// src/ui/i18n/strings_menu.inc — Wave 1 & 2 menu translation entries (Gemini).
+Entry{"menu.submenu.new", "New", "Yeni"},
+Entry{"menu.submenu.view", "View", "Görünüm"},
+Entry{"menu.submenu.sort", "Sort by", "Sırala"},
+Entry{"menu.submenu.group", "Group by", "Gruplandır"},
+Entry{"menu.submenu.tags", "Tags", "Etiketler"},
+Entry{"menu.submenu.compress", "Compress & Archive", "Sıkıştır ve Arşivle"},
+Entry{"menu.tag.red", "Red", "Kırmızı"},
+Entry{"menu.tag.orange", "Orange", "Turuncu"},
+Entry{"menu.tag.yellow", "Yellow", "Sarı"},
+Entry{"menu.tag.green", "Green", "Yeşil"},
+Entry{"menu.tag.blue", "Blue", "Mavi"},
+Entry{"menu.tag.purple", "Purple", "Mor"},
+Entry{"menu.tag.gray", "Gray", "Gri"},
+Entry{"menu.no_tags", "No tags available", "Etiket yok"},

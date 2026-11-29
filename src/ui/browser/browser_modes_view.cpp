@@ -8,6 +8,7 @@
 #include <string>
 
 #include <navigator/i18n.hpp>
+#include <navigator/menu.hpp>
 
 #include "browser/browser_view.hpp"
 #include "browser/format.hpp"
@@ -21,6 +22,36 @@ constexpr float kGroupHeaderH = 26.0F; // dp
 constexpr float kListColW = 220.0F;    // dp
 constexpr float kTreeIndent = 18.0F;   // dp per depth level
 constexpr float kGridGap = 8.0F;       // dp
+
+void emit_row_context_menu(const BrowserFrame& f, std::size_t row) {
+    if (!f.model.is_selected(row)) {
+        Intent sel;
+        sel.kind = Intent::Kind::ClickRow;
+        sel.row = row;
+        sel.mods = Modifiers::None;
+        f.intents.push_back(sel);
+    } else if (f.model.cursor() != row) {
+        Intent cur;
+        cur.kind = Intent::Kind::CursorTo;
+        cur.row = row;
+        f.intents.push_back(cur);
+    }
+    Intent cm;
+    cm.kind = Intent::Kind::OpenContextMenu;
+    cm.index = static_cast<std::size_t>(menu::MenuKind::ListRow);
+    cm.x = f.pointer.x;
+    cm.y = f.pointer.y;
+    f.intents.push_back(std::move(cm));
+}
+
+void emit_bg_context_menu(const BrowserFrame& f) {
+    Intent cm;
+    cm.kind = Intent::Kind::OpenContextMenu;
+    cm.index = static_cast<std::size_t>(menu::MenuKind::ListBackground);
+    cm.x = f.pointer.x;
+    cm.y = f.pointer.y;
+    f.intents.push_back(std::move(cm));
+}
 
 void draw_lock_glyph(Renderer& r, float cx, float cy, float size, view::ViewScope scope,
                      const Color& ink, const Color& bg) {
@@ -391,6 +422,10 @@ void BrowserView::draw_grouped_details(const BrowserFrame& f, const Layout& l) {
     const float inset = std::round(p.px(metrics::row_inset));
     const float rad = std::round(p.px(radius::sm));
     const float hair = std::max(1.0F, std::round(p.px(1.0F)));
+    const bool right_in_body = ptr.right_pressed && active_ == WidgetId::None &&
+                               contains(l.body, ptr.x, ptr.y) &&
+                               (max_scroll_ <= 0.0F || ptr.x < l.body.right() - p.px(14.0F));
+    bool right_handled = false;
 
     float y = l.body.y + l.pad - spx;
     for (const GroupDisplayItem& it : grouped_cache_.items) {
@@ -406,6 +441,9 @@ void BrowserView::draw_grouped_details(const BrowserFrame& f, const Layout& l) {
         if (it.kind == GroupDisplayItem::Kind::Header) {
             const RectF hr{l.body.x + inset, y, std::max(l.body.w - (2.0F * inset), 0.0F), h};
             const bool inside = contains(hr, ptr.x, ptr.y);
+            if (inside && right_in_body) {
+                right_handled = true;
+            }
             if (inside && ptr.pressed && active_ == WidgetId::None) {
                 active_ = WidgetId::GroupHeader;
                 active_index_ = it.bucket;
@@ -444,6 +482,10 @@ void BrowserView::draw_grouped_details(const BrowserFrame& f, const Layout& l) {
             const bool sel = m.is_selected(row);
             const bool cur = (row == m.cursor());
 
+            if (inside && right_in_body) {
+                emit_row_context_menu(f, row);
+                right_handled = true;
+            }
             if (inside && ptr.pressed && active_ == WidgetId::None) {
                 Intent intent;
                 intent.kind = Intent::Kind::ClickRow;
@@ -499,6 +541,9 @@ void BrowserView::draw_grouped_details(const BrowserFrame& f, const Layout& l) {
         }
         y += h;
     }
+    if (right_in_body && !right_handled) {
+        emit_bg_context_menu(f);
+    }
 }
 
 // ---------------------------------------------------------------------------------------------
@@ -515,6 +560,10 @@ void BrowserView::draw_icons_view(const BrowserFrame& f, const Layout& l) {
     const float pad = std::round(p.px(8.0F));
     const float rad = std::round(p.px(radius::md));
     const float hair = std::max(1.0F, std::round(p.px(1.0F)));
+    const bool right_in_body = ptr.right_pressed && active_ == WidgetId::None &&
+                               contains(l.body, ptr.x, ptr.y) &&
+                               (max_scroll_ <= 0.0F || ptr.x < l.body.right() - p.px(14.0F));
+    bool right_handled = false;
 
     float icon_px = 0.0F;
     float tile_w = 0.0F;
@@ -530,6 +579,10 @@ void BrowserView::draw_icons_view(const BrowserFrame& f, const Layout& l) {
         const bool sel = m.is_selected(row);
         const bool cur = (row == m.cursor());
 
+        if (inside && right_in_body) {
+            emit_row_context_menu(f, row);
+            right_handled = true;
+        }
         if (inside && ptr.pressed && active_ == WidgetId::None) {
             Intent intent;
             intent.kind = Intent::Kind::ClickRow;
@@ -585,6 +638,9 @@ void BrowserView::draw_icons_view(const BrowserFrame& f, const Layout& l) {
                     const RectF hr{l.body.x + pad, y, std::max(l.body.w - (2.0F * pad), 0.0F),
                                    header_h};
                     const bool inside = contains(hr, ptr.x, ptr.y);
+                    if (inside && right_in_body) {
+                        right_handled = true;
+                    }
                     if (inside && ptr.pressed && active_ == WidgetId::None) {
                         active_ = WidgetId::GroupHeader;
                         active_index_ = it.bucket;
@@ -620,6 +676,9 @@ void BrowserView::draw_icons_view(const BrowserFrame& f, const Layout& l) {
                 }
             }
         }
+        if (right_in_body && !right_handled) {
+            emit_bg_context_menu(f);
+        }
         return;
     }
 
@@ -642,6 +701,9 @@ void BrowserView::draw_icons_view(const BrowserFrame& f, const Layout& l) {
             const float tx = l.body.x + pad + (static_cast<float>(c) * (tile_w + gap_px));
             draw_tile(row, tx, ty);
         }
+    }
+    if (right_in_body && !right_handled) {
+        emit_bg_context_menu(f);
     }
     // Prefetch one grid row below viewport.
     if (f.thumbnails != nullptr && last_gr < total_grid_rows) {
@@ -685,6 +747,9 @@ void BrowserView::draw_list_view(const BrowserFrame& f, const Layout& l) {
         hspx > pad ? static_cast<std::size_t>((hspx - pad) / stride_x) : 0;
     const std::size_t vis_cols = static_cast<std::size_t>(l.body.w / stride_x) + 2;
     const std::size_t last_col = std::min(total_cols, first_col + vis_cols);
+    const bool right_in_body =
+        ptr.right_pressed && active_ == WidgetId::None && contains(l.body, ptr.x, ptr.y);
+    bool right_handled = false;
 
     for (std::size_t c = first_col; c < last_col; ++c) {
         const float cx = l.body.x + pad + (static_cast<float>(c) * stride_x) - hspx;
@@ -700,6 +765,10 @@ void BrowserView::draw_list_view(const BrowserFrame& f, const Layout& l) {
             const bool sel = m.is_selected(row);
             const bool cur = (row == m.cursor());
 
+            if (inside && right_in_body) {
+                emit_row_context_menu(f, row);
+                right_handled = true;
+            }
             if (inside && ptr.pressed && active_ == WidgetId::None) {
                 Intent intent;
                 intent.kind = Intent::Kind::ClickRow;
@@ -732,6 +801,9 @@ void BrowserView::draw_list_view(const BrowserFrame& f, const Layout& l) {
             p.draw(nt, tx, std::round(mid + (0.5F * nt.cap_height())), pal.text_primary);
         }
     }
+    if (right_in_body && !right_handled) {
+        emit_bg_context_menu(f);
+    }
 }
 
 // ---------------------------------------------------------------------------------------------
@@ -745,7 +817,13 @@ void BrowserView::draw_tree_view(const BrowserFrame& f, const Layout& l) {
     const BrowserModel& m = f.model;
     const PointerInput& ptr = f.pointer;
     const auto& rows = m.tree_rows();
+    const bool right_in_body = ptr.right_pressed && active_ == WidgetId::None &&
+                               contains(l.body, ptr.x, ptr.y) &&
+                               (max_scroll_ <= 0.0F || ptr.x < l.body.right() - p.px(14.0F));
     if (rows.empty() || l.row_h <= 0.0F) {
+        if (right_in_body) {
+            emit_bg_context_menu(f);
+        }
         return;
     }
 
@@ -756,6 +834,7 @@ void BrowserView::draw_tree_view(const BrowserFrame& f, const Layout& l) {
     const float icon_sz = std::round(p.px(metrics::icon_size));
     const float indent_px = std::round(p.px(kTreeIndent));
     const float chev_box = std::round(p.px(18.0F));
+    bool right_handled = false;
 
     const std::size_t first = spx > l.pad ? static_cast<std::size_t>((spx - l.pad) / l.row_h) : 0;
     const std::size_t vis = static_cast<std::size_t>(l.body.h / l.row_h) + 2;
@@ -774,6 +853,34 @@ void BrowserView::draw_tree_view(const BrowserFrame& f, const Layout& l) {
         const RectF chev_rect{base_x, rr.y, chev_box, rr.h};
         const bool on_chev = tr_row.expandable && contains(chev_rect, ptr.x, ptr.y);
 
+        if (inside && right_in_body) {
+            right_handled = true;
+            if (tr_row.root_row != kTreeNoRootRow && tr_row.root_row < m.row_count()) {
+                if (!sel) {
+                    Intent tc;
+                    tc.kind = Intent::Kind::TreeClickRow;
+                    tc.row = i;
+                    tc.mods = Modifiers::None;
+                    tc.additive = false;
+                    f.intents.push_back(std::move(tc));
+                }
+                emit_row_context_menu(f, tr_row.root_row);
+            } else {
+                Intent tc;
+                tc.kind = Intent::Kind::TreeClickRow;
+                tc.row = i;
+                tc.mods = Modifiers::None;
+                tc.additive = false;
+                f.intents.push_back(std::move(tc));
+                Intent cm;
+                cm.kind = Intent::Kind::OpenContextMenu;
+                cm.index = static_cast<std::size_t>(menu::MenuKind::ListRow);
+                cm.path = tr_row.full_path;
+                cm.x = ptr.x;
+                cm.y = ptr.y;
+                f.intents.push_back(std::move(cm));
+            }
+        }
         if (on_chev && ptr.pressed && active_ == WidgetId::None) {
             active_ = WidgetId::TreeChevron;
             active_index_ = i;
@@ -830,6 +937,9 @@ void BrowserView::draw_tree_view(const BrowserFrame& f, const Layout& l) {
             p.draw(dt, l.date_x, std::round(mid + (0.5F * dt.cap_height())), pal.text_muted);
         }
     }
+    if (right_in_body && !right_handled) {
+        emit_bg_context_menu(f);
+    }
 }
 
 // ---------------------------------------------------------------------------------------------
@@ -874,6 +984,9 @@ void BrowserView::draw_columns_view(const BrowserFrame& f, const Layout& l) {
     }
     std::ranges::reverse(chain);
     float ay = col0.y + pad;
+    const bool right_in_body =
+        ptr.right_pressed && active_ == WidgetId::None && contains(l.body, ptr.x, ptr.y);
+    bool right_handled = false;
     for (std::size_t idx = 0; idx < chain.size(); ++idx) {
         if (ay + l.row_h > col0.bottom()) {
             break;
@@ -881,6 +994,16 @@ void BrowserView::draw_columns_view(const BrowserFrame& f, const Layout& l) {
         const RectF ar = snap(RectF{col0.x + pad, ay, col0.w - (2.0F * pad), l.row_h});
         const bool is_cur = (idx + 1 == chain.size());
         const bool inside = contains(ar, ptr.x, ptr.y);
+        if (inside && right_in_body) {
+            right_handled = true;
+            Intent cm;
+            cm.kind = Intent::Kind::OpenContextMenu;
+            cm.index = static_cast<std::size_t>(menu::MenuKind::Breadcrumb);
+            cm.path = chain[idx];
+            cm.x = ptr.x;
+            cm.y = ptr.y;
+            f.intents.push_back(std::move(cm));
+        }
         if (inside && ptr.pressed && active_ == WidgetId::None && !is_cur) {
             Intent intent;
             intent.kind = Intent::Kind::NavigateTo;
@@ -921,6 +1044,10 @@ void BrowserView::draw_columns_view(const BrowserFrame& f, const Layout& l) {
         const bool sel = m.is_selected(i);
         const bool cur = (m.cursor() == i);
         const bool inside = contains(rr, ptr.x, ptr.y);
+        if (inside && right_in_body) {
+            emit_row_context_menu(f, i);
+            right_handled = true;
+        }
         if (inside && ptr.pressed && active_ == WidgetId::None) {
             Intent in;
             in.kind = Intent::Kind::ClickRow;
@@ -955,6 +1082,10 @@ void BrowserView::draw_columns_view(const BrowserFrame& f, const Layout& l) {
             draw_chevron(r, rr.right() - p.px(10.0F), mid, p.px(8.0F), Direction::Right, hair,
                          pal.text_muted);
         }
+    }
+    if (right_in_body && !right_handled &&
+        (contains(col1, ptr.x, ptr.y) || contains(col2, ptr.x, ptr.y))) {
+        emit_bg_context_menu(f);
     }
 
     // Column 2: preview / metadata card for cursor entry.
