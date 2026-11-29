@@ -3,14 +3,20 @@
 
 #include <algorithm>
 #include <cmath>
+#include <cstdlib>
+#include <filesystem>
 #include <initializer_list>
 #include <utility>
 #include <vector>
+
+#include <png.h>
 
 #include "browser/format.hpp"
 
 namespace navigator::ui {
 namespace {
+
+namespace fs_std = std::filesystem;
 
 Color faded(const Color& c, float dim) { return c.with_alpha(c.a * dim); }
 
@@ -47,9 +53,12 @@ struct Grid {
 void draw_folder(Renderer& r, const Palette& pal, const Grid& g, float dim) {
     const Color back = faded(pal.icon_folder_back, dim);
     const Color front = faded(pal.icon_folder_front, dim);
+    // Dual-tone Lucide-inspired folder: darker tab/back plate, lighter front face, soft lip.
     r.fill_rounded_rect(g.rect(1.0F, 2.0F, 6.5F, 3.5F), g.px(1.2F), back);
     r.fill_rounded_rect(g.rect(1.0F, 3.5F, 14.0F, 10.5F), g.px(1.8F), back);
     r.fill_rounded_rect(g.rect(1.0F, 5.5F, 14.0F, 8.5F), g.px(1.8F), front);
+    const Color lip = faded(mix(front, rgb(0xFFFFFF), 0.22F), dim * 0.55F);
+    r.fill_rect(g.rect(1.4F, 5.5F, 13.2F, 1.1F), lip);
 }
 
 void draw_file(Renderer& r, const Palette& pal, const Grid& g, FileTint tint, float dim,
@@ -57,7 +66,11 @@ void draw_file(Renderer& r, const Palette& pal, const Grid& g, FileTint tint, fl
     const float hair = std::max(1.0F, std::round(scale));
     const RectF page = snap(g.rect(3.0F, 1.0F, 10.0F, 14.0F));
     const float rad = g.px(1.8F);
+    // Dual-tone page: fill + folded corner cue.
     r.fill_rounded_rect(page, rad, faded(pal.icon_page, dim));
+    const RectF fold = snap(g.rect(9.2F, 1.0F, 3.8F, 3.8F));
+    r.fill_rounded_rect(fold, g.px(0.6F),
+                        faded(mix(pal.icon_page, pal.icon_page_border, 0.35F), dim));
     const Color line = faded(pal.icon_page_border, 0.9F * dim);
     const float lx0 = page.x + g.px(2.2F);
     const float lx1 = page.right() - g.px(2.2F);
@@ -67,12 +80,12 @@ void draw_file(Renderer& r, const Palette& pal, const Grid& g, FileTint tint, fl
         r.stroke_line(lx0, yy, lx0 + ((lx1 - lx0) * frac), yy, t, line);
     };
     if (tint == FileTint::None) {
-        text_line(4.5F, 1.0F);
-        text_line(7.0F, 1.0F);
-        text_line(9.5F, 0.6F);
+        text_line(5.2F, 1.0F);
+        text_line(7.6F, 1.0F);
+        text_line(10.0F, 0.6F);
     } else {
-        text_line(4.5F, 1.0F);
-        text_line(6.8F, 0.65F);
+        text_line(5.0F, 1.0F);
+        text_line(7.2F, 0.65F);
         // The lower part of the page carries the type colour.
         const RectF band = snap(RectF{page.x, std::round(g.at_y(9.5F)), page.w,
                                       page.bottom() - std::round(g.at_y(9.5F))});
@@ -81,6 +94,70 @@ void draw_file(Renderer& r, const Palette& pal, const Grid& g, FileTint tint, fl
                     faded(tint_color(pal, tint), dim));
     }
     r.stroke_rounded_rect(page, rad, hair, faded(pal.icon_page_border, dim));
+}
+
+bool decode_png_file(const Path& path, int& width, int& height, std::vector<std::uint8_t>& rgba) {
+    FILE* fp = std::fopen(path.c_str(), "rb");
+    if (fp == nullptr) {
+        return false;
+    }
+    png_structp png = png_create_read_struct(PNG_LIBPNG_VER_STRING, nullptr, nullptr, nullptr);
+    if (png == nullptr) {
+        std::fclose(fp);
+        return false;
+    }
+    png_infop info = png_create_info_struct(png);
+    if (info == nullptr) {
+        png_destroy_read_struct(&png, nullptr, nullptr);
+        std::fclose(fp);
+        return false;
+    }
+    if (setjmp(png_jmpbuf(png)) != 0) {
+        png_destroy_read_struct(&png, &info, nullptr);
+        std::fclose(fp);
+        return false;
+    }
+    png_init_io(png, fp);
+    png_read_info(png, info);
+    width = static_cast<int>(png_get_image_width(png, info));
+    height = static_cast<int>(png_get_image_height(png, info));
+    const png_byte color_type = png_get_color_type(png, info);
+    const png_byte bit_depth = png_get_bit_depth(png, info);
+    if (bit_depth == 16) {
+        png_set_strip_16(png);
+    }
+    if (color_type == PNG_COLOR_TYPE_PALETTE) {
+        png_set_palette_to_rgb(png);
+    }
+    if (color_type == PNG_COLOR_TYPE_GRAY && bit_depth < 8) {
+        png_set_expand_gray_1_2_4_to_8(png);
+    }
+    if (png_get_valid(png, info, PNG_INFO_tRNS) != 0) {
+        png_set_tRNS_to_alpha(png);
+    }
+    if (color_type == PNG_COLOR_TYPE_RGB || color_type == PNG_COLOR_TYPE_GRAY ||
+        color_type == PNG_COLOR_TYPE_PALETTE) {
+        png_set_filler(png, 0xFF, PNG_FILLER_AFTER);
+    }
+    if (color_type == PNG_COLOR_TYPE_GRAY || color_type == PNG_COLOR_TYPE_GRAY_ALPHA) {
+        png_set_gray_to_rgb(png);
+    }
+    png_read_update_info(png, info);
+    if (width <= 0 || height <= 0 || width > 512 || height > 512) {
+        png_destroy_read_struct(&png, &info, nullptr);
+        std::fclose(fp);
+        return false;
+    }
+    rgba.assign(static_cast<std::size_t>(width) * static_cast<std::size_t>(height) * 4U, 0);
+    std::vector<png_bytep> rows(static_cast<std::size_t>(height));
+    for (int y = 0; y < height; ++y) {
+        rows[static_cast<std::size_t>(y)] =
+            rgba.data() + (static_cast<std::size_t>(y) * static_cast<std::size_t>(width) * 4U);
+    }
+    png_read_image(png, rows.data());
+    png_destroy_read_struct(&png, &info, nullptr);
+    std::fclose(fp);
+    return true;
 }
 
 void draw_link_badge(Renderer& r, const Palette& pal, const Grid& g, bool broken, float dim,
@@ -204,8 +281,205 @@ void draw_layout_glyph(Renderer& r, float x, float y, float size, float thicknes
     r.fill_rect(RectF{mx, my, box.right() - mx, thickness}, color);
 }
 
+std::string_view line_icon_name(LineIcon icon) noexcept {
+    switch (icon) {
+    case LineIcon::Folder: return "folder";
+    case LineIcon::Clock: return "clock";
+    case LineIcon::Home: return "home";
+    case LineIcon::Desktop: return "desktop";
+    case LineIcon::Documents: return "documents";
+    case LineIcon::Downloads: return "downloads";
+    case LineIcon::Music: return "music";
+    case LineIcon::Pictures: return "pictures";
+    case LineIcon::Videos: return "videos";
+    case LineIcon::Drive: return "drive";
+    case LineIcon::Removable: return "removable";
+    case LineIcon::Network: return "network";
+    case LineIcon::Star: return "star";
+    case LineIcon::Lock: return "lock";
+    case LineIcon::Sidebar: return "sidebar";
+    case LineIcon::Unplugged: return "unplugged";
+    case LineIcon::Funnel: return "funnel";
+    case LineIcon::Flatten: return "flatten";
+    case LineIcon::Stop: return "stop";
+    case LineIcon::Trash: return "trash";
+    case LineIcon::Cut: return "cut";
+    case LineIcon::Copy: return "copy";
+    case LineIcon::Paste: return "paste";
+    case LineIcon::Rename: return "rename";
+    case LineIcon::Duplicate: return "duplicate";
+    case LineIcon::NewFolder: return "new-folder";
+    case LineIcon::NewFile: return "new-file";
+    case LineIcon::Symlink: return "symlink";
+    case LineIcon::Properties: return "properties";
+    case LineIcon::Terminal: return "terminal";
+    case LineIcon::Refresh: return "refresh";
+    case LineIcon::SelectAll: return "select-all";
+    case LineIcon::Eye: return "eye";
+    case LineIcon::ViewGrid: return "view-grid";
+    case LineIcon::ViewList: return "view-list";
+    case LineIcon::ViewDetails: return "view-details";
+    case LineIcon::ViewTree: return "view-tree";
+    case LineIcon::ViewColumns: return "view-columns";
+    case LineIcon::Sort: return "sort";
+    case LineIcon::Group: return "group";
+    case LineIcon::Tag: return "tag";
+    case LineIcon::Shelf: return "shelf";
+    case LineIcon::Archive: return "archive";
+    case LineIcon::Extract: return "extract";
+    case LineIcon::DiskUsage: return "disk-usage";
+    case LineIcon::Organizer: return "organizer";
+    case LineIcon::RotateCw: return "rotate-cw";
+    case LineIcon::RotateCcw: return "rotate-ccw";
+    case LineIcon::Wallpaper: return "wallpaper";
+    case LineIcon::Pin: return "pin";
+    case LineIcon::Check: return "check";
+    case LineIcon::Search: return "search";
+    case LineIcon::Close: return "close";
+    case LineIcon::OpenExternal: return "open-external";
+    case LineIcon::Hash: return "hash";
+    case LineIcon::Shield: return "shield";
+    case LineIcon::Speed: return "speed";
+    case LineIcon::Palette: return "palette";
+    case LineIcon::Settings: return "settings";
+    case LineIcon::Plus: return "plus";
+    case LineIcon::ChevronRight: return "chevron-right";
+    case LineIcon::Unmount: return "unmount";
+    }
+    return "folder";
+}
+
+IconPack::~IconPack() { destroy_textures(); }
+
+IconPack::IconPack(IconPack&& other) noexcept
+    : root_(std::move(other.root_)), entries_(std::move(other.entries_)) {
+    other.entries_.clear();
+}
+
+IconPack& IconPack::operator=(IconPack&& other) noexcept {
+    if (this != &other) {
+        destroy_textures();
+        root_ = std::move(other.root_);
+        entries_ = std::move(other.entries_);
+        other.entries_.clear();
+    }
+    return *this;
+}
+
+void IconPack::destroy_textures() noexcept {
+    for (auto& [_, e] : entries_) {
+        if (e.texture != nullptr) {
+            Renderer::destroy_texture(e.texture);
+            e.texture = nullptr;
+        }
+    }
+}
+
+void IconPack::clear() noexcept {
+    destroy_textures();
+    entries_.clear();
+    root_.clear();
+}
+
+void IconPack::load_from_dir(const Path& dir) {
+    clear();
+    root_ = dir;
+    std::error_code ec;
+    if (!fs_std::is_directory(dir.native(), ec)) {
+        return;
+    }
+    constexpr LineIcon kAll[] = {
+        LineIcon::Folder,       LineIcon::Clock,        LineIcon::Home,      LineIcon::Desktop,
+        LineIcon::Documents,    LineIcon::Downloads,    LineIcon::Music,     LineIcon::Pictures,
+        LineIcon::Videos,       LineIcon::Drive,        LineIcon::Removable, LineIcon::Network,
+        LineIcon::Star,         LineIcon::Lock,         LineIcon::Sidebar,   LineIcon::Unplugged,
+        LineIcon::Funnel,       LineIcon::Flatten,      LineIcon::Stop,      LineIcon::Trash,
+        LineIcon::Cut,          LineIcon::Copy,         LineIcon::Paste,     LineIcon::Rename,
+        LineIcon::Duplicate,    LineIcon::NewFolder,    LineIcon::NewFile,   LineIcon::Symlink,
+        LineIcon::Properties,   LineIcon::Terminal,     LineIcon::Refresh,   LineIcon::SelectAll,
+        LineIcon::Eye,          LineIcon::ViewGrid,     LineIcon::ViewList,  LineIcon::ViewDetails,
+        LineIcon::ViewTree,     LineIcon::ViewColumns,  LineIcon::Sort,      LineIcon::Group,
+        LineIcon::Tag,          LineIcon::Shelf,        LineIcon::Archive,   LineIcon::Extract,
+        LineIcon::DiskUsage,    LineIcon::Organizer,    LineIcon::RotateCw,  LineIcon::RotateCcw,
+        LineIcon::Wallpaper,    LineIcon::Pin,          LineIcon::Check,     LineIcon::Search,
+        LineIcon::Close,        LineIcon::OpenExternal, LineIcon::Hash,      LineIcon::Shield,
+        LineIcon::Speed,        LineIcon::Palette,      LineIcon::Settings,  LineIcon::Plus,
+        LineIcon::ChevronRight, LineIcon::Unmount,
+    };
+    for (const LineIcon icon : kAll) {
+        const std::string_view stem = line_icon_name(icon);
+        const Path png = dir / (std::string(stem) + ".png");
+        const Path svg = dir / (std::string(stem) + ".svg");
+        Entry e;
+        if (fs_std::is_regular_file(png.native(), ec)) {
+            e.path = png;
+            e.is_png = true;
+            entries_.emplace(static_cast<std::uint8_t>(icon), std::move(e));
+        } else if (fs_std::is_regular_file(svg.native(), ec)) {
+            // SVG noted for Wave 3 texture pipeline; vector fallback until decoded.
+            e.path = svg;
+            e.is_png = false;
+            entries_.emplace(static_cast<std::uint8_t>(icon), std::move(e));
+        }
+    }
+}
+
+bool IconPack::has(LineIcon icon) const noexcept {
+    return entries_.find(static_cast<std::uint8_t>(icon)) != entries_.end();
+}
+
+std::optional<Path> IconPack::path_for(LineIcon icon) const {
+    const auto it = entries_.find(static_cast<std::uint8_t>(icon));
+    if (it == entries_.end()) {
+        return std::nullopt;
+    }
+    return it->second.path;
+}
+
+bool IconPack::ensure_texture(Renderer& r, Entry& e) const {
+    if (e.texture != nullptr) {
+        return true;
+    }
+    if (!e.is_png) {
+        return false;
+    }
+    if (e.rgba.empty()) {
+        if (!decode_png_file(e.path, e.width, e.height, e.rgba)) {
+            return false;
+        }
+    }
+    e.texture = r.create_image_texture(e.width, e.height);
+    if (e.texture == nullptr) {
+        return false;
+    }
+    if (!r.update_image_texture(e.texture, 0, e.height, e.rgba.data(), e.width * 4)) {
+        Renderer::destroy_texture(e.texture);
+        e.texture = nullptr;
+        return false;
+    }
+    return true;
+}
+
+bool IconPack::try_draw(Renderer& r, LineIcon icon, float x, float y, float size,
+                        float alpha) const {
+    const auto it = entries_.find(static_cast<std::uint8_t>(icon));
+    if (it == entries_.end()) {
+        return false;
+    }
+    auto& e = const_cast<Entry&>(it->second);
+    if (!ensure_texture(r, e) || e.texture == nullptr) {
+        return false;
+    }
+    r.draw_image(e.texture, RectF{x, y, size, size}, alpha, true);
+    return true;
+}
+
 void draw_line_icon(Renderer& r, LineIcon icon, float x, float y, float size, float t,
-                    const Color& color, const Color& background, bool filled) {
+                    const Color& color, const Color& background, bool filled,
+                    const IconPack* pack) {
+    if (pack != nullptr && pack->try_draw(r, icon, x, y, size, color.a)) {
+        return;
+    }
     const Grid g{x, y, size / 16.0F};
     const auto line = [&](float x0, float y0, float x1, float y1) {
         r.stroke_line(g.at_x(x0), g.at_y(y0), g.at_x(x1), g.at_y(y1), t, color);

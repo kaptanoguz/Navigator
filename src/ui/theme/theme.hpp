@@ -7,7 +7,9 @@
 #pragma once
 
 #include <cstdint>
+#include <optional>
 #include <string_view>
+#include <vector>
 
 #include <navigator/appearance.hpp>
 #include <navigator/ui.hpp>
@@ -119,9 +121,23 @@ struct Palette {
 
 [[nodiscard]] const Palette& palette(Theme theme) noexcept;
 [[nodiscard]] const Palette& builtin_palette(std::string_view theme_id) noexcept;
+// Base Theme (Dark/Light) for a built-in id; unknown ids return Dark.
+[[nodiscard]] Theme builtin_theme_base(std::string_view theme_id) noexcept;
 [[nodiscard]] Palette palette_from_scheme(const appearance::ThemeScheme& scheme) noexcept;
 [[nodiscard]] Palette mix(const Palette& a, const Palette& b, float t) noexcept;
 [[nodiscard]] Theme toggled(Theme theme) noexcept;
+
+// Re-tints accent-derived tokens (selection, chip, match, folder accents) from an override.
+[[nodiscard]] Palette apply_accent(Palette p, appearance::Rgba8 accent, Theme base) noexcept;
+
+// Read-only desktop accent (GTK settings.ini / GNOME accent-color via gsettings / Cinnamon).
+// Returns nullopt when nothing usable is found. Blocking I/O; call from workers or settings open.
+[[nodiscard]] std::optional<appearance::Rgba8> detect_desktop_accent() noexcept;
+
+// Resolves a live palette from AppearanceSettings + optional custom schemes (Wave 3 wiring).
+[[nodiscard]] Palette
+resolve_appearance_palette(const appearance::AppearanceSettings& settings,
+                           const std::vector<appearance::ThemeScheme>& custom_themes = {}) noexcept;
 
 // Phase 3: the palette of an inactive pane, per theme. The list surface sinks to (dark) or just
 // below (light) the window background, so active and inactive surfaces differ by a visible

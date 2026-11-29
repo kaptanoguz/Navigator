@@ -1,18 +1,29 @@
 // Theme tokens: WCAG contrast of text tokens against every background they sit on.
 #include <array>
 #include <cmath>
+#include <string_view>
 
 #include <catch2/catch_test_macros.hpp>
 #include <catch2/matchers/catch_matchers_floating_point.hpp>
 
+#include <navigator/appearance.hpp>
 #include <navigator/ui.hpp>
 
 #include "shell/background.hpp"
 #include "theme/theme.hpp"
+#include "widgets/icons.hpp"
 
 using navigator::Theme;
 using namespace navigator::ui;
 using Catch::Matchers::WithinAbs;
+
+namespace {
+constexpr std::array kBuiltinIds{
+    navigator::appearance::kBuiltinDarkId,       navigator::appearance::kBuiltinLightId,
+    navigator::appearance::kBuiltinBlackId,      navigator::appearance::kBuiltinNordId,
+    navigator::appearance::kBuiltinCatppuccinId, navigator::appearance::kBuiltinSlateId,
+};
+} // namespace
 
 TEST_CASE("Contrast ratio matches WCAG reference values", "[theme]") {
     CHECK_THAT(contrast_ratio(rgb(0x000000), rgb(0xFFFFFF)), WithinAbs(21.0, 0.01));
@@ -262,4 +273,81 @@ TEST_CASE("Phase 9B custom ThemeScheme resolution, radius tokens and spacing sca
     const DensityMetrics c100 = density_metrics(Density::Compact, 100);
     const DensityMetrics c125 = density_metrics(Density::Compact, 125);
     CHECK_THAT(c125.row_height, WithinAbs(c100.row_height * 1.25F, 0.01));
+}
+
+TEST_CASE("Every built-in theme and dimmed variant meets WCAG AA text contrast", "[theme]") {
+    for (const std::string_view id : kBuiltinIds) {
+        const Palette& p = builtin_palette(id);
+        const Theme base = builtin_theme_base(id);
+        const Palette d = dimmed(p, base);
+        INFO("theme_id=" << id);
+        for (const Palette* pal : {&p, &d}) {
+            for (const Color& bg : {pal->background, pal->background_alt, pal->surface,
+                                    pal->surface_raised, pal->card_bg, pal->toolbar_bg}) {
+                CHECK(contrast_ratio(pal->text_primary, bg) >= 4.5F);
+                CHECK(contrast_ratio(pal->text_secondary, bg) >= 4.5F);
+                CHECK(contrast_ratio(pal->text_muted, bg) >= 4.5F);
+            }
+            CHECK(contrast_ratio(pal->on_accent, pal->accent) >= 4.5F);
+        }
+        // Dimmed surfaces remain a visible lightness step from the active pane.
+        const auto lightness = [](const Color& c) {
+            const double y = relative_luminance(c);
+            return y > 0.008856 ? (116.0 * std::cbrt(y)) - 16.0 : 903.3 * y;
+        };
+        CHECK(std::abs(lightness(p.surface) - lightness(d.surface)) >= 2.5);
+    }
+}
+
+TEST_CASE("builtin_palette resolves all v0.2 theme ids", "[theme]") {
+    CHECK(&builtin_palette(navigator::appearance::kBuiltinDarkId) == &palette(Theme::Dark));
+    CHECK(&builtin_palette(navigator::appearance::kBuiltinLightId) == &palette(Theme::Light));
+    CHECK(builtin_theme_base(navigator::appearance::kBuiltinLightId) == Theme::Light);
+    CHECK(builtin_theme_base(navigator::appearance::kBuiltinNordId) == Theme::Dark);
+    CHECK(relative_luminance(builtin_palette(navigator::appearance::kBuiltinBlackId).background) <
+          0.02F);
+}
+
+TEST_CASE("apply_accent and resolve_appearance_palette honour overrides", "[theme]") {
+    navigator::appearance::AppearanceSettings s;
+    s.theme_id = std::string(navigator::appearance::kBuiltinNordId);
+    s.accent_override = navigator::appearance::Rgba8{0x00, 0xC8, 0x80, 0xFF};
+    const Palette p = resolve_appearance_palette(s);
+    CHECK_THAT(p.accent.g, WithinAbs(200.0F / 255.0F, 0.01));
+    CHECK_THAT(p.selection_marker.g, WithinAbs(p.accent.g, 0.001));
+    CHECK(contrast_ratio(p.on_accent, p.accent) >= 4.5F);
+    // Vivid mid-luminance magenta: on_accent must still pick a readable ink.
+    const Palette magenta =
+        apply_accent(builtin_palette(navigator::appearance::kBuiltinDarkId),
+                     navigator::appearance::Rgba8{0xFF, 0x00, 0x80, 0xFF}, Theme::Dark);
+    CHECK(contrast_ratio(magenta.on_accent, magenta.accent) >= 4.5F);
+
+    const Palette tinted =
+        apply_accent(builtin_palette(navigator::appearance::kBuiltinDarkId),
+                     navigator::appearance::Rgba8{0x00, 0xC8, 0x80, 0xFF}, Theme::Dark);
+    CHECK_THAT(tinted.accent.g, WithinAbs(200.0F / 255.0F, 0.01));
+}
+
+TEST_CASE("Backdrop styles stay opaque and Solid is flat", "[theme]") {
+    const Palette& p = palette(Theme::Dark);
+    const auto solid = render_backdrop(p, 32, 20, navigator::appearance::BackdropStyle::Solid);
+    REQUIRE(solid.size() == std::size_t{32} * 20U * 4U);
+    const auto expect_r = static_cast<int>(std::lround(p.background.r * 255.0F));
+    for (std::size_t i = 0; i < solid.size(); i += 4) {
+        CHECK(solid[i + 3] == 255);
+        CHECK(std::abs(static_cast<int>(solid[i]) - expect_r) <= 2);
+    }
+    const auto glass = render_backdrop(p, 32, 20, navigator::appearance::BackdropStyle::GlassWash);
+    CHECK(glass.size() == solid.size());
+    CHECK(glass[3] == 255);
+}
+
+TEST_CASE("LineIcon names are stable stems for icon packs", "[theme]") {
+    CHECK(line_icon_name(LineIcon::Cut) == "cut");
+    CHECK(line_icon_name(LineIcon::NewFolder) == "new-folder");
+    CHECK(line_icon_name(LineIcon::ViewColumns) == "view-columns");
+    IconPack pack;
+    CHECK(pack.empty());
+    pack.load_from_dir(navigator::Path{"/tmp/navigator-missing-icon-pack"});
+    CHECK(pack.empty());
 }

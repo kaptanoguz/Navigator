@@ -6,7 +6,15 @@
 // Thread-safety: UI thread only.
 #pragma once
 
+#include <cstdint>
+#include <optional>
+#include <string>
+#include <string_view>
+#include <unordered_map>
+#include <vector>
+
 #include <navigator/fs.hpp>
+#include <navigator/types.hpp>
 #include <navigator/ui.hpp>
 
 #include "render/renderer.hpp"
@@ -115,8 +123,55 @@ enum class LineIcon : std::uint8_t {
     ChevronRight,
     Unmount,
 };
+
+// Stable filename stem for a LineIcon (e.g. LineIcon::Cut -> "cut"), used by icon packs.
+[[nodiscard]] std::string_view line_icon_name(LineIcon icon) noexcept;
+
+// Custom icon pack loaded from ~/.config/navigator/themes/<name>/icons/.
+// Discovers PNG (and notes SVG presence) by LineIcon stem name. Raster glyphs are decoded with
+// libpng into RGBA8 pixel buffers; draw_line_icon uploads them lazily via Renderer.
+class IconPack {
+public:
+    IconPack() = default;
+    ~IconPack();
+
+    IconPack(const IconPack&) = delete;
+    IconPack& operator=(const IconPack&) = delete;
+    IconPack(IconPack&&) noexcept;
+    IconPack& operator=(IconPack&&) noexcept;
+
+    // Scans `dir` for `<stem>.png` / `<stem>.svg`. Missing directory clears the pack.
+    void load_from_dir(const Path& dir);
+    void clear() noexcept;
+
+    [[nodiscard]] bool empty() const noexcept { return entries_.empty(); }
+    [[nodiscard]] const Path& root() const noexcept { return root_; }
+    [[nodiscard]] bool has(LineIcon icon) const noexcept;
+    [[nodiscard]] std::optional<Path> path_for(LineIcon icon) const;
+
+    // Draws a pack glyph when a PNG was loaded; returns false to fall back to vectors.
+    bool try_draw(Renderer& r, LineIcon icon, float x, float y, float size, float alpha) const;
+
+private:
+    struct Entry {
+        Path path;
+        bool is_png = false;
+        int width = 0;
+        int height = 0;
+        std::vector<std::uint8_t> rgba; // empty until decode
+        mutable SDL_Texture* texture = nullptr;
+    };
+
+    void destroy_textures() noexcept;
+    bool ensure_texture(Renderer& r, Entry& e) const;
+
+    Path root_;
+    std::unordered_map<std::uint8_t, Entry> entries_;
+};
+
 void draw_line_icon(Renderer& r, LineIcon icon, float x, float y, float size, float t,
-                    const Color& color, const Color& background, bool filled = false);
+                    const Color& color, const Color& background, bool filled = false,
+                    const IconPack* pack = nullptr);
 
 // A cross ("x") of half-width `size`.
 void draw_cross(Renderer& r, float cx, float cy, float size, float thickness, const Color& color);
