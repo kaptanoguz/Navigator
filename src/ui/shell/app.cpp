@@ -146,6 +146,7 @@
 #include "search/filter_rules.hpp"
 #include "search/flatten_walk.hpp"
 #include "search/index_service.hpp"
+#include "shelf/shelf_view.hpp"
 #include "shell/debug_volumes.hpp"
 #include "shell/painter.hpp"
 #include "shell/ui_settings.hpp"
@@ -403,6 +404,10 @@ struct App::Impl {
     // written back by flush_phase8_files() when they change.
     tags::TagStore tag_store;
     bool tags_dirty = false;
+    // v0.2.0 staging shelf: model, view, and whether its strip is shown.
+    shelf::Shelf shelf_items;
+    ui::ShelfView shelf_view;
+    bool shelf_visible = false;
     aliases::AliasStore alias_store;
     bool aliases_dirty = false;
     ui::Palette previous_palette = ui::palette(Theme::Dark);
@@ -3985,6 +3990,32 @@ void App::Impl::apply_intents() {
                 m->sort_by(in.sort_key);
             }
             break;
+        case Kind::ShelfAddPaths: {
+            // Shelf intents carry no tab: they act on the active pane (flattened views skipped).
+            ui::BrowserModel& act = workspace->active_model();
+            if (act.flatten_root().empty()) {
+                std::vector<Path> picked;
+                for (std::size_t row = 0; row < act.row_count(); ++row) {
+                    if (act.is_selected(row)) {
+                        picked.push_back(act.current_dir() / act.row_entry(row).name);
+                    }
+                }
+                if (picked.empty()) {
+                    if (const fs::DirEntry* cur = act.cursor_entry(); cur != nullptr) {
+                        picked.push_back(act.current_dir() / cur->name);
+                    }
+                }
+                (void)shelf_items.add_paths(picked);
+                shelf_visible = !shelf_items.empty();
+            }
+            break;
+        }
+        case Kind::ShelfRemoveAt:
+            if (in.index != static_cast<std::size_t>(-1)) {
+                (void)shelf_items.remove_at(in.index);
+            }
+            shelf_visible = !shelf_items.empty();
+            break;
         case Kind::NavigateTo:
             if (m != nullptr) {
                 trash_tabs.erase(in.tab);
@@ -4642,6 +4673,16 @@ void App::Impl::draw_frame(double t_ms, double dt_ms) {
                                           static_cast<double>(h) / scale);
         frame.content = dock.list;
     }
+    // v0.2.0 staging shelf: a strip along the bottom of the pane area while it is shown.
+    ui::RectF shelf_rect{};
+    if (shelf_visible) {
+        const float sh = shelf_view.preferred_height(painter, shelf_view.expanded());
+        if (sh > 0.0F && sh < frame.content.h) {
+            shelf_rect = ui::RectF{frame.content.x, frame.content.y + frame.content.h - sh,
+                                   frame.content.w, sh};
+            frame.content.h -= sh;
+        }
+    }
     // The theme switch lives in the full sidebar's top bar; icon-only leaves it in the strip.
     frame.sidebar_visible = sidebar_shown && !sidebar_icon_only;
     const bool popup = view.popup_open() || overlay_open;
@@ -4778,6 +4819,21 @@ void App::Impl::draw_frame(double t_ms, double dt_ms) {
     frame.ops_hit = [this](float x, float y) { return ops_view.hit(x, y); };
     view.update(frame);
     view.draw(frame);
+    if (shelf_rect.h > 0.0F) {
+        const ui::ShelfFrame shelf_frame{
+            .painter = painter,
+            .palette = pal,
+            .pointer = popup ? masked : pointer,
+            .queue = queue,
+            .intents = intents,
+            .bounds = shelf_rect,
+            .items = shelf_items.items(),
+            .visible = true,
+            .enabled = !popup,
+            .expanded = shelf_view.expanded(),
+        };
+        shelf_view.draw(shelf_frame);
+    }
     // Phase 8 overlays (drawn above workspace and ops overlays).
     const ui::RectF full_viewport{0.0F, 0.0F, static_cast<float>(w), static_cast<float>(h)};
     if (context_menu.is_open()) {
