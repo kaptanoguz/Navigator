@@ -80,8 +80,10 @@
 #include <fstream>
 #include <functional>
 #include <map>
+#include <mutex>
 #include <optional>
 #include <set>
+#include <stop_token>
 #include <string>
 #include <thread>
 #include <unordered_map>
@@ -95,6 +97,7 @@
 #include <navigator/appearance.hpp>
 #include <navigator/archive.hpp>
 #include <navigator/batch_rename.hpp>
+#include <navigator/disk_usage.hpp>
 #include <navigator/git.hpp>
 #include <navigator/i18n.hpp>
 #include <navigator/keymap_file.hpp>
@@ -102,6 +105,7 @@
 #include <navigator/menu.hpp>
 #include <navigator/openwith.hpp>
 #include <navigator/ops.hpp>
+#include <navigator/organizer.hpp>
 #include <navigator/palette.hpp>
 #include <navigator/path_input.hpp>
 #include <navigator/places.hpp>
@@ -109,6 +113,7 @@
 #include <navigator/plugins.hpp>
 #include <navigator/preview.hpp>
 #include <navigator/preview_service.hpp>
+#include <navigator/properties.hpp>
 #include <navigator/tags.hpp>
 #include <navigator/transfer.hpp>
 #include <navigator/trash.hpp>
@@ -118,6 +123,7 @@
 
 #include "browser/browser_model.hpp"
 #include "browser/browser_view.hpp"
+#include "diskusage/disk_usage_view.hpp"
 #include "dnd/file_drag.hpp"
 #include "i18n/catalog.hpp"
 #include "input/sdl_input.hpp"
@@ -137,10 +143,12 @@
 #include "ops/file_ops.hpp"
 #include "ops/ops_view.hpp"
 #include "ops/sdl_clipboard.hpp"
+#include "organizer/organizer_view.hpp"
 #include "palette/palette_view.hpp"
 #include "path/copy_path.hpp"
 #include "path/path_worker.hpp"
 #include "platform/outgoing_drag.hpp"
+#include "properties/properties_view.hpp"
 #include "render/backend_name.hpp"
 #include "render/renderer.hpp"
 #include "render/sdl_handles.hpp"
@@ -148,6 +156,8 @@
 #include "search/filter_rules.hpp"
 #include "search/flatten_walk.hpp"
 #include "search/index_service.hpp"
+#include "settings/appearance_page.hpp"
+#include "settings/speed_test_view.hpp"
 #include "shelf/shelf_view.hpp"
 #include "shell/debug_volumes.hpp"
 #include "shell/painter.hpp"
@@ -155,9 +165,11 @@
 #include "sidebar/places_model.hpp"
 #include "sidebar/sidebar_model.hpp"
 #include "sidebar/sidebar_view.hpp"
+#include "tags/tags_popup.hpp"
 #include "text/font_cache.hpp"
 #include "text/text_renderer.hpp"
 #include "theme/theme.hpp"
+#include "toolbar/command_bar_view.hpp"
 #include "trash/trash_model.hpp"
 #include "trash/trash_view.hpp"
 #include "widgets/text_edit.hpp"
@@ -419,12 +431,64 @@ struct App::Impl {
     // written back by flush_phase8_files() when they change.
     tags::TagStore tag_store;
     bool tags_dirty = false;
+    std::string active_tag_id_;
+    bool tags_section_collapsed_ = false;
+    std::uint64_t rows_tags_revision_ = 0;
+    std::string rows_active_tag_id_;
+    bool rows_tags_collapsed_ = false;
+    ui::TagsPopup tags_popup_;
+    bool show_tags_popup_ = false;
     // v0.2.0 staging shelf: model, view, and whether its strip is shown.
     shelf::Shelf shelf_items;
     ui::ShelfView shelf_view;
     bool shelf_visible = false;
     aliases::AliasStore alias_store;
     bool aliases_dirty = false;
+    // v0.2.0 command bar, icon pack, feature views, and background workers.
+    ui::CommandBarView command_bar_;
+    ui::IconPack icon_pack_;
+    ui::DiskUsageView disk_usage_view_;
+    bool show_disk_usage_ = false;
+    std::optional<disk_usage::DiskNode> disk_root_;
+    std::vector<const disk_usage::DiskNode*> disk_stack_;
+    std::vector<std::string> disk_crumbs_;
+    std::vector<disk_usage::FlatEntry> disk_largest_;
+    disk_usage::ScanProgress disk_progress_{};
+    std::atomic<bool> disk_scanning_{false};
+    std::stop_source disk_stop_;
+    std::jthread disk_worker_;
+    ui::PropertiesView properties_view_;
+    bool show_properties_ = false;
+    std::optional<properties::FileProperties> properties_;
+    std::vector<properties::LockerProcess> lockers_;
+    std::optional<properties::HashResult> hash_result_;
+    properties::HashProgress hash_progress_{};
+    std::atomic<bool> hashing_{false};
+    std::stop_source hash_stop_;
+    std::jthread hash_worker_;
+    ui::OrganizerView organizer_view_;
+    bool show_organizer_ = false;
+    std::vector<organizer::OrganizerRule> organizer_rules_;
+    std::optional<organizer::OrganizerPlan> organizer_plan_;
+    ui::SpeedTestView speed_test_view_;
+    bool show_speed_test_ = false;
+
+    std::mutex worker_mu_;
+    struct PendingToast {
+        std::string message;
+        bool error = false;
+    };
+    std::vector<PendingToast> pending_toasts_;
+    std::optional<disk_usage::DiskNode> disk_pending_root_;
+    bool disk_pending_ready_ = false;
+    disk_usage::ScanProgress disk_pending_progress_{};
+    std::optional<properties::HashResult> hash_pending_result_;
+    bool hash_pending_ready_ = false;
+    properties::HashProgress hash_pending_progress_{};
+    bool pending_refresh_active_ = false;
+    void post_toast(std::string msg, bool error = false);
+    void poll_workers();
+    void sync_tab_stores();
     ui::Palette previous_palette = ui::palette(Theme::Dark);
     ui::BatchRenameOverlay batch_rename_overlay;
     [[nodiscard]] ui::Palette resolve_palette(const std::string& theme_id,
@@ -595,7 +659,8 @@ struct App::Impl {
     // Phase 8 helpers.
     [[nodiscard]] bool phase8_overlay_open() const noexcept {
         return palette_overlay.is_open() || context_menu.is_open() || keymap_settings.is_open() ||
-               openwith_overlay.is_open() || reset_keymap_confirm;
+               openwith_overlay.is_open() || reset_keymap_confirm || show_tags_popup_ ||
+               show_properties_ || show_organizer_ || show_disk_usage_ || show_speed_test_;
     }
     void rebuild_keymap_from_file();
     [[nodiscard]] CommandContext capture_context() const;
@@ -670,6 +735,10 @@ Result<void> App::Impl::init(const AppConfig& config) {
         }
         if (auto al = aliases::load_aliases(aliases::aliases_file(config_root)); al) {
             alias_store = std::move(*al);
+        }
+        if (auto org = organizer::load_rules(config_root / organizer::kOrganizerRulesFileName);
+            org) {
+            organizer_rules_ = std::move(*org);
         }
         custom_themes = appearance::list_custom_themes(appearance::themes_dir(config_root));
         if (auto ap = appearance::load_appearance_settings(appearance::settings_file(config_root));
@@ -934,6 +1003,12 @@ Result<void> App::Impl::init(const AppConfig& config) {
     // Phase 4: GoTo / address bar worker, places (bookmarks, recents, volumes).
     path_worker = std::make_unique<ui::PathWorker>(wake_fn);
     view.attach_paths(path_worker.get());
+    view.set_path_options(&alias_store, appearance_settings.address_bar_commands);
+    if (!appearance_settings.icon_pack.empty() && !config_root.empty()) {
+        icon_pack_.load_from_dir(
+            appearance::theme_icons_dir(config_root, appearance_settings.icon_pack));
+    }
+    sync_tab_stores();
     ui::PlacesModel::Options po;
     po.home = home;
     if (!home.empty()) {
@@ -1148,22 +1223,29 @@ void App::Impl::flush_phase8_files() {
 
 ui::Palette App::Impl::resolve_palette(const std::string& theme_id,
                                        Theme& out_base) const noexcept {
-    if (theme_id == appearance::kBuiltinLightId) {
-        out_base = Theme::Light;
-        return ui::palette(Theme::Light);
-    }
-    if (theme_id == appearance::kBuiltinDarkId) {
-        out_base = Theme::Dark;
-        return ui::palette(Theme::Dark);
+    out_base = ui::builtin_theme_base(theme_id);
+    auto finish = [&](ui::Palette p) noexcept -> ui::Palette {
+        if (appearance_settings.accent_override) {
+            return ui::apply_accent(p, *appearance_settings.accent_override, out_base);
+        }
+        if (appearance_settings.follow_system_accent) {
+            if (auto sys = ui::detect_desktop_accent()) {
+                return ui::apply_accent(p, *sys, out_base);
+            }
+        }
+        return p;
+    };
+    if (appearance::is_builtin_theme_id(theme_id)) {
+        return finish(ui::builtin_palette(theme_id));
     }
     for (const appearance::ThemeScheme& sc : custom_themes) {
         if (sc.id == theme_id) {
             out_base = sc.base;
-            return ui::palette_from_scheme(sc);
+            return finish(ui::palette_from_scheme(sc));
         }
     }
     out_base = Theme::Dark;
-    return ui::palette(Theme::Dark);
+    return finish(ui::palette(Theme::Dark));
 }
 
 void App::Impl::apply_appearance_settings() {
@@ -1179,6 +1261,77 @@ void App::Impl::apply_appearance_settings() {
         fade_start_ms = -1.0;
     }
     dirty = true;
+}
+
+void App::Impl::post_toast(std::string msg, bool error) {
+    {
+        std::lock_guard lock(worker_mu_);
+        pending_toasts_.push_back({std::move(msg), error});
+    }
+    if (wake_cb) {
+        wake_cb();
+    }
+}
+
+void App::Impl::poll_workers() {
+    std::vector<PendingToast> toasts;
+    bool refresh = false;
+    {
+        std::lock_guard lock(worker_mu_);
+        toasts.swap(pending_toasts_);
+        refresh = std::exchange(pending_refresh_active_, false);
+        if (disk_scanning_.load()) {
+            disk_progress_ = disk_pending_progress_;
+            dirty = true;
+        }
+        if (disk_pending_ready_) {
+            disk_pending_ready_ = false;
+            disk_root_ = std::move(disk_pending_root_);
+            disk_pending_root_.reset();
+            disk_stack_.clear();
+            if (disk_root_) {
+                disk_largest_ = disk_usage::flatten_largest(*disk_root_, 100, true);
+            }
+            dirty = true;
+        }
+        if (hashing_.load()) {
+            hash_progress_ = hash_pending_progress_;
+            dirty = true;
+        }
+        if (hash_pending_ready_) {
+            hash_pending_ready_ = false;
+            hash_result_ = std::move(hash_pending_result_);
+            hash_pending_result_.reset();
+            dirty = true;
+        }
+    }
+    for (auto& t : toasts) {
+        toast(std::move(t.message), t.error);
+        dirty = true;
+    }
+    if (refresh && workspace) {
+        workspace->active_model().refresh();
+        dirty = true;
+    }
+}
+
+void App::Impl::sync_tab_stores() {
+    if (!workspace) {
+        return;
+    }
+    for (const layout::PaneId pid : workspace->layout().pane_order()) {
+        const layout::PaneNode* p = workspace->layout().find_pane(pid);
+        if (p == nullptr) {
+            continue;
+        }
+        for (const layout::Tab& ts : p->tabs) {
+            if (ui::BrowserModel* m = workspace->model(ts.id); m != nullptr) {
+                if (m->tag_store() != &tag_store) {
+                    m->set_tag_store(&tag_store);
+                }
+            }
+        }
+    }
 }
 
 void App::Impl::open_batch_rename_overlay() {
@@ -1865,6 +2018,12 @@ ui::TextEdit* App::Impl::text_field() noexcept {
     if (keymap_settings.is_open()) {
         return keymap_settings.active_field();
     }
+    if (show_tags_popup_) {
+        return &tags_popup_.name_edit();
+    }
+    if (show_properties_ && properties_view_.tab() == ui::PropertiesTab::Hashes) {
+        return &properties_view_.hash_panel().compare_edit();
+    }
     if (file_ops && file_ops->sheet_kind() == ui::SheetKind::Conflict &&
         file_ops->conflict_sheet() != nullptr && file_ops->conflict_sheet()->editing_name) {
         return &file_ops->conflict_sheet()->name; // the typed Keep both name
@@ -2161,9 +2320,25 @@ void App::Impl::open_sidebar_row(std::size_t row, bool new_tab) {
     }
     const ui::SidebarRow& r = sidebar_rows[row];
     if (r.kind == ui::SidebarRowKind::Header) {
+        if (r.is_tags_section) {
+            tags_section_collapsed_ = !tags_section_collapsed_;
+            dirty = true;
+            return;
+        }
         layout::SidebarState st = workspace->sidebar();
         st.set_collapsed(r.section, !st.is_collapsed(r.section));
         workspace->set_sidebar(st);
+        return;
+    }
+    if (r.kind == ui::SidebarRowKind::Tag) {
+        if (active_tag_id_ == r.tag_id) {
+            active_tag_id_.clear();
+            workspace->active_model().set_tag_filter({});
+        } else {
+            active_tag_id_ = r.tag_id;
+            workspace->active_model().set_tag_filter(r.tag_id);
+        }
+        dirty = true;
         return;
     }
     if (!r.item()) {
@@ -2404,6 +2579,22 @@ void App::Impl::apply_outcomes() {
     batch.swap(outcomes);
     for (const ui::PathOutcome& o : batch) {
         dirty = true;
+        if (o.is_command) {
+            if (launcher && !o.command_argv.empty()) {
+                const Result<void> res =
+                    platform::run_address_command(o.command_argv, o.working_dir, *launcher);
+                if (!res) {
+                    toast(res.error().message, true);
+                }
+            }
+            continue;
+        }
+        if (o.is_uri) {
+            if (launcher && !o.uri.empty()) {
+                (void)platform::open_with_default(Path(o.uri), *launcher);
+            }
+            continue;
+        }
         switch (o.kind) {
         case ui::PathOutcome::Kind::Navigate:
         case ui::PathOutcome::Kind::RevealFile:
@@ -2475,17 +2666,23 @@ void App::Impl::layout_sidebar(float width_px, float height_px) {
     if (places->serial() != rows_serial || !(st == rows_state) || folder != rows_folder ||
         language() != rows_language || sidebar_rows.empty() ||
         (trash_model && trash_model->serial() != rows_trash_serial) ||
-        trash_now != rows_trash_active) {
+        trash_now != rows_trash_active || tag_store.revision() != rows_tags_revision_ ||
+        active_tag_id_ != rows_active_tag_id_ || tags_section_collapsed_ != rows_tags_collapsed_) {
         rows_trash.show = true;
         rows_trash.count = trash_model ? trash_model->count() : 0;
         rows_trash.active = trash_now;
-        sidebar_rows = ui::build_sidebar_rows(*places, st, folder, ui::kMaxRecentRows, rows_trash);
+        const ui::SidebarTags sbt{&tag_store, active_tag_id_, tags_section_collapsed_};
+        sidebar_rows =
+            ui::build_sidebar_rows(*places, st, folder, ui::kMaxRecentRows, rows_trash, sbt);
         rows_trash_serial = trash_model ? trash_model->serial() : 0;
         rows_trash_active = trash_now;
         rows_serial = places->serial();
         rows_state = st;
         rows_folder = folder;
         rows_language = language();
+        rows_tags_revision_ = tag_store.revision();
+        rows_active_tag_id_ = active_tag_id_;
+        rows_tags_collapsed_ = tags_section_collapsed_;
     }
     if (focus_on_show) {
         focus_on_show = false;
@@ -2547,6 +2744,32 @@ void App::Impl::execute(const Command& command) {
         command.id == CommandId::GoTo || command.id == CommandId::FocusNextPane ||
         command.id == CommandId::FocusPreviousPane) {
         filter_tab = layout::TabId{};
+    }
+    if (command.id == CommandId::ClearSelection) {
+        if (show_tags_popup_) {
+            show_tags_popup_ = false;
+            tags_popup_.reset_editor();
+            return;
+        }
+        if (show_properties_) {
+            show_properties_ = false;
+            hash_stop_.request_stop();
+            return;
+        }
+        if (show_organizer_) {
+            show_organizer_ = false;
+            return;
+        }
+        if (show_disk_usage_) {
+            show_disk_usage_ = false;
+            disk_stop_.request_stop();
+            return;
+        }
+        if (show_speed_test_) {
+            show_speed_test_ = false;
+            speed_test_view_.reset();
+            return;
+        }
     }
     if (command.id == CommandId::ClearSelection && view.dragging()) {
         view.cancel_drag(); // Escape during a tab drag
@@ -2790,6 +3013,91 @@ void App::Impl::execute(const Command& command) {
         appearance_settings.show_command_bar = !appearance_settings.show_command_bar;
         appearance_dirty = true;
         return;
+    case CommandId::ToggleShelf: shelf_visible = !shelf_visible; return;
+    case CommandId::ShelfAddSelection: {
+        ui::Intent add_in;
+        add_in.kind = ui::Intent::Kind::ShelfAddPaths;
+        intents.push_back(std::move(add_in));
+        return;
+    }
+    case CommandId::ManageTags:
+        show_tags_popup_ = !show_tags_popup_;
+        if (!show_tags_popup_) {
+            tags_popup_.reset_editor();
+        }
+        return;
+    case CommandId::ClearTagFilter:
+        active_tag_id_.clear();
+        workspace->active_model().clear_tag_filter();
+        return;
+    case CommandId::ToggleFolderSizes: workspace->active_model().toggle_folder_sizes(); return;
+    case CommandId::OpenDiskUsage: {
+        show_disk_usage_ = true;
+        disk_root_.reset();
+        disk_stack_.clear();
+        disk_crumbs_.clear();
+        disk_largest_.clear();
+        const Path root = workspace->active_model().current_dir();
+        disk_crumbs_.push_back(root.filename().empty() ? "/" : root.filename().string());
+        disk_stop_.request_stop();
+        disk_stop_ = std::stop_source{};
+        disk_scanning_.store(true);
+        disk_worker_ = std::jthread([this, root, st = disk_stop_.get_token()] {
+            auto res = disk_usage::scan_disk_usage(
+                root, {},
+                [this](const disk_usage::ScanProgress& p) {
+                    std::lock_guard lock(worker_mu_);
+                    disk_pending_progress_ = p;
+                },
+                st);
+            disk_scanning_.store(false);
+            if (res) {
+                std::lock_guard lock(worker_mu_);
+                disk_pending_root_ = std::move(res->root);
+                disk_pending_ready_ = true;
+            }
+            if (wake_cb) {
+                wake_cb();
+            }
+        });
+        return;
+    }
+    case CommandId::OpenOrganizer: {
+        show_organizer_ = true;
+        const Path root = workspace->active_model().current_dir();
+        const auto now_ts = std::chrono::time_point_cast<std::chrono::nanoseconds>(
+            std::chrono::system_clock::now());
+        organizer_plan_ = organizer::dry_run_plan(root, workspace->active_model().entries(),
+                                                  organizer_rules_, now_ts);
+        return;
+    }
+    case CommandId::OpenSpeedTest:
+        show_speed_test_ = !show_speed_test_;
+        if (!show_speed_test_) {
+            speed_test_view_.reset();
+        }
+        return;
+    case CommandId::SetThemeDark:
+    case CommandId::SetThemeLight:
+    case CommandId::SetThemeOledBlack:
+    case CommandId::SetThemeNord:
+    case CommandId::SetThemeCatppuccin:
+    case CommandId::SetThemeWarmSlate: {
+        const std::string_view next_id =
+            command.id == CommandId::SetThemeLight        ? appearance::kBuiltinLightId
+            : command.id == CommandId::SetThemeOledBlack  ? appearance::kBuiltinBlackId
+            : command.id == CommandId::SetThemeNord       ? appearance::kBuiltinNordId
+            : command.id == CommandId::SetThemeCatppuccin ? appearance::kBuiltinCatppuccinId
+            : command.id == CommandId::SetThemeWarmSlate  ? appearance::kBuiltinSlateId
+                                                          : appearance::kBuiltinDarkId;
+        Theme cur_base = theme;
+        previous_palette = resolve_palette(appearance_settings.theme_id, cur_base);
+        appearance_settings.theme_id = std::string(next_id);
+        apply_appearance_settings();
+        appearance_dirty = true;
+        fade_start_ms = animations ? now_ms() : -1.0;
+        return;
+    }
     case CommandId::FocusAddressBar:
         focus_sidebar(false);
         view.open_address_bar(*workspace, home, now_ms());
@@ -2929,7 +3237,24 @@ bool App::Impl::is_file_command(CommandId id) noexcept {
     case CommandId::FontSizeIncrease:
     case CommandId::FontSizeDecrease:
     case CommandId::FontSizeReset:
-    case CommandId::OpenAppearanceSettings: return true;
+    case CommandId::OpenAppearanceSettings:
+    case CommandId::Duplicate:
+    case CommandId::NewFileEmpty:
+    case CommandId::NewFileText:
+    case CommandId::NewFileMarkdown:
+    case CommandId::NewFileShell:
+    case CommandId::FolderWithSelection:
+    case CommandId::CreateSymlink:
+    case CommandId::PasteClipboardAsFile:
+    case CommandId::RotateImageCw:
+    case CommandId::RotateImageCcw:
+    case CommandId::SetAsWallpaper:
+    case CommandId::ShowProperties:
+    case CommandId::ArchiveExtractSmart:
+    case CommandId::ArchiveCreateZip:
+    case CommandId::ArchiveCreateTarZst:
+    case CommandId::ArchiveCreateTarGz:
+    case CommandId::ArchiveCreate7z: return true;
     default: return false;
     }
 }
@@ -3296,6 +3621,276 @@ void App::Impl::file_command(const Command& command) {
             open_openwith_overlay();
         }
         return;
+    case CommandId::Duplicate: {
+        if (in_trash) {
+            not_in_trash();
+            return;
+        }
+        const ui::FileTarget ft = file_target();
+        const std::vector<Path> items =
+            !ft.selected.empty()
+                ? ft.selected
+                : (ft.cursor.empty() ? std::vector<Path>{} : std::vector<Path>{ft.cursor});
+        if (!items.empty() && file_ops && file_ops->queue()) {
+            auto r = file_ops->queue()->submit_custom(
+                ops::OpKind::Copy, items, ft.dir,
+                [items](const ops::EngineOptions& eo, const ops::ConflictResolver& res,
+                        const ops::ProgressSink& ps, const std::stop_token& st) {
+                    return ops::duplicate_items(items, eo, res, ps, st);
+                });
+            if (!r) {
+                toast(r.error().message, true);
+            }
+        }
+        return;
+    }
+    case CommandId::NewFileEmpty:
+    case CommandId::NewFileText:
+    case CommandId::NewFileMarkdown:
+    case CommandId::NewFileShell: {
+        if (in_trash) {
+            not_in_trash();
+            return;
+        }
+        const ops::NewFileTemplate tmpl =
+            command.id == CommandId::NewFileText       ? ops::NewFileTemplate::Text
+            : command.id == CommandId::NewFileMarkdown ? ops::NewFileTemplate::Markdown
+            : command.id == CommandId::NewFileShell    ? ops::NewFileTemplate::ShellScript
+                                                       : ops::NewFileTemplate::Empty;
+        const Path dir = workspace->active_model().current_dir();
+        if (!dir.empty() && file_ops && file_ops->queue()) {
+            auto r = file_ops->queue()->submit_custom(
+                ops::OpKind::Copy, {dir}, dir,
+                [dir, tmpl](const ops::EngineOptions& eo, const ops::ConflictResolver&,
+                            const ops::ProgressSink&, const std::stop_token& st) {
+                    return ops::create_new_file(dir, {}, tmpl, eo, st);
+                });
+            if (!r) {
+                toast(r.error().message, true);
+            }
+        }
+        return;
+    }
+    case CommandId::FolderWithSelection: {
+        if (in_trash) {
+            not_in_trash();
+            return;
+        }
+        const ui::FileTarget ft = file_target();
+        const std::vector<Path> items =
+            !ft.selected.empty()
+                ? ft.selected
+                : (ft.cursor.empty() ? std::vector<Path>{} : std::vector<Path>{ft.cursor});
+        if (!items.empty() && !ft.dir.empty() && file_ops && file_ops->queue()) {
+            auto r = file_ops->queue()->submit_custom(
+                ops::OpKind::Move, items, ft.dir,
+                [dir = ft.dir, items](const ops::EngineOptions& eo,
+                                      const ops::ConflictResolver& res, const ops::ProgressSink& ps,
+                                      const std::stop_token& st) {
+                    return ops::create_folder_with_selection(dir, "New Folder", items, eo, res, ps,
+                                                             st);
+                });
+            if (!r) {
+                toast(r.error().message, true);
+            }
+        }
+        return;
+    }
+    case CommandId::CreateSymlink: {
+        if (in_trash) {
+            not_in_trash();
+            return;
+        }
+        const ui::FileTarget ft = file_target();
+        const std::vector<Path> items =
+            !ft.selected.empty()
+                ? ft.selected
+                : (ft.cursor.empty() ? std::vector<Path>{} : std::vector<Path>{ft.cursor});
+        if (!items.empty() && !ft.dir.empty() && file_ops && file_ops->queue()) {
+            ops::OpRequest req;
+            req.kind = ops::OpKind::CreateSymlink;
+            req.sources = items;
+            req.destination = ft.dir;
+            auto r = file_ops->queue()->submit(req);
+            if (!r) {
+                toast(r.error().message, true);
+            }
+        }
+        return;
+    }
+    case CommandId::PasteClipboardAsFile: {
+        if (in_trash) {
+            not_in_trash();
+            return;
+        }
+        const Path dir = workspace->active_model().current_dir();
+        ops::ClipboardFilePayload payload;
+        if (char* txt = SDL_GetClipboardText(); txt != nullptr) {
+            const std::string s(txt);
+            SDL_free(txt);
+            if (!s.empty()) {
+                payload.is_png = false;
+                payload.bytes.assign(s.begin(), s.end());
+            }
+        }
+        if (!payload.bytes.empty() && !dir.empty() && file_ops && file_ops->queue()) {
+            auto r = file_ops->queue()->submit_custom(
+                ops::OpKind::Copy, {dir}, dir,
+                [dir, payload](const ops::EngineOptions& eo, const ops::ConflictResolver&,
+                               const ops::ProgressSink&, const std::stop_token& st) {
+                    return ops::paste_clipboard_as_file(dir, payload, eo, st);
+                });
+            if (!r) {
+                toast(r.error().message, true);
+            }
+        }
+        return;
+    }
+    case CommandId::RotateImageCw:
+    case CommandId::RotateImageCcw: {
+        if (in_trash) {
+            not_in_trash();
+            return;
+        }
+        const ui::FileTarget ft = file_target();
+        const Path target = !ft.selected.empty() ? ft.selected.front() : ft.cursor;
+        if (!target.empty()) {
+            const auto rot = command.id == CommandId::RotateImageCw
+                                 ? ops::ImageRotation::Clockwise90
+                                 : ops::ImageRotation::CounterClockwise90;
+            std::jthread([this, target, rot] {
+                auto res = ops::rotate_image_file(target, rot);
+                if (res) {
+                    {
+                        std::lock_guard lock(worker_mu_);
+                        pending_refresh_active_ = true;
+                    }
+                    post_toast("Image rotated");
+                } else {
+                    post_toast(res.error().message, true);
+                }
+            }).detach();
+        }
+        return;
+    }
+    case CommandId::SetAsWallpaper: {
+        if (in_trash) {
+            not_in_trash();
+            return;
+        }
+        const ui::FileTarget ft = file_target();
+        const Path target = !ft.selected.empty() ? ft.selected.front() : ft.cursor;
+        if (!target.empty()) {
+            std::jthread([this, target] {
+                auto res = platform::set_desktop_wallpaper(target);
+                if (res) {
+                    post_toast("Wallpaper updated");
+                } else {
+                    post_toast(res.error().message, true);
+                }
+            }).detach();
+        }
+        return;
+    }
+    case CommandId::ShowProperties: {
+        const ui::FileTarget ft = file_target();
+        const Path target = !ft.selected.empty() ? ft.selected.front() : ft.cursor;
+        if (!target.empty()) {
+            show_properties_ = true;
+            properties_.reset();
+            lockers_.clear();
+            hash_result_.reset();
+            hash_stop_.request_stop();
+            hashing_.store(false);
+            if (auto p = properties::read_file_properties(target); p) {
+                properties_ = std::move(*p);
+            }
+            if (auto l = properties::find_locking_processes(target); l) {
+                lockers_ = std::move(*l);
+            }
+        }
+        return;
+    }
+    case CommandId::ArchiveExtractSmart: {
+        ui::BrowserModel& m = workspace->active_model();
+        if (m.cursor() == ui::kNoRow || m.cursor() >= m.row_count()) {
+            return;
+        }
+        const Path target = m.row_path(m.cursor());
+        if (!archive::is_archive_name(target.filename().native())) {
+            return;
+        }
+        const Path dest = m.current_dir();
+        if (file_ops && file_ops->queue()) {
+            auto r = file_ops->queue()->submit_custom(
+                ops::OpKind::Copy, {target}, dest,
+                [target, dest](const ops::EngineOptions&, const ops::ConflictResolver&,
+                               const ops::ProgressSink&,
+                               const std::stop_token& st) -> Result<ops::OpResult> {
+                    auto res = archive::extract_smart(target, dest, {}, st);
+                    if (!res) {
+                        return Unexpected<Error>(res.error());
+                    }
+                    ops::OpResult op_res;
+                    op_res.kind = ops::OpKind::Copy;
+                    op_res.done = 1;
+                    op_res.touched_folders.push_back(dest);
+                    return op_res;
+                });
+            if (!r) {
+                toast(r.error().message, true);
+            }
+        }
+        return;
+    }
+    case CommandId::ArchiveCreateZip:
+    case CommandId::ArchiveCreateTarZst:
+    case CommandId::ArchiveCreateTarGz:
+    case CommandId::ArchiveCreate7z: {
+        if (in_trash) {
+            not_in_trash();
+            return;
+        }
+        const ui::FileTarget ft = file_target();
+        const std::vector<Path> items =
+            !ft.selected.empty()
+                ? ft.selected
+                : (ft.cursor.empty() ? std::vector<Path>{} : std::vector<Path>{ft.cursor});
+        if (!items.empty() && !ft.dir.empty() && file_ops && file_ops->queue()) {
+            const archive::ArchiveFormat fmt =
+                command.id == CommandId::ArchiveCreateTarZst  ? archive::ArchiveFormat::TarZst
+                : command.id == CommandId::ArchiveCreateTarGz ? archive::ArchiveFormat::TarGz
+                : command.id == CommandId::ArchiveCreate7z    ? archive::ArchiveFormat::SevenZ
+                                                              : archive::ArchiveFormat::Zip;
+            const std::string ext(archive::format_extension(fmt));
+            const Path dest = ft.dir / (items.front().stem().string() + ext);
+            const archive::CreateArchiveOptions opt{.format = fmt};
+            auto r = file_ops->queue()->submit_custom(
+                ops::OpKind::Copy, items, ft.dir,
+                [items, dest, opt, dir = ft.dir](
+                    const ops::EngineOptions&, const ops::ConflictResolver&,
+                    const ops::ProgressSink&, const std::stop_token& st) -> Result<ops::OpResult> {
+                    auto made = archive::create_archive(items, dest, opt, {}, st);
+                    if (!made) {
+                        return Unexpected<Error>(made.error());
+                    }
+                    ops::OpResult op_res;
+                    op_res.kind = ops::OpKind::Copy;
+                    ops::ItemOutcome o;
+                    o.source = items.front();
+                    o.destination = *made;
+                    o.status = ops::ItemStatus::Done;
+                    op_res.items.push_back(o);
+                    op_res.done = 1;
+                    op_res.touched_folders.push_back(dir);
+                    return op_res;
+                });
+            if (!r) {
+                toast(r.error().message, true);
+            }
+        }
+        return;
+    }
     default: return;
     }
 }
@@ -4285,6 +4880,266 @@ void App::Impl::apply_intents() {
                 }
             }
             break;
+        case Kind::ToggleTagOnSelection: {
+            const ui::FileTarget ft = file_target();
+            const std::vector<Path> items =
+                !ft.selected.empty()
+                    ? ft.selected
+                    : (ft.cursor.empty() ? std::vector<Path>{} : std::vector<Path>{ft.cursor});
+            for (const Path& p : items) {
+                (void)tag_store.toggle(p, in.text);
+            }
+            tags_dirty = true;
+            break;
+        }
+        case Kind::FilterByTag:
+            active_tag_id_ = in.text;
+            workspace->active_model().set_tag_filter(in.text);
+            break;
+        case Kind::SidebarTagMenu: show_tags_popup_ = true; break;
+        case Kind::CreateTag:
+            (void)tag_store.create_tag(in.text,
+                                       ui::unpack_rgba8(static_cast<std::uint32_t>(in.index)));
+            tags_dirty = true;
+            break;
+        case Kind::UpdateTag:
+            if (!in.text2.empty() && in.text2 != in.text) {
+                (void)tag_store.rename_tag(in.text, in.text2);
+            }
+            (void)tag_store.recolor_tag(in.text,
+                                        ui::unpack_rgba8(static_cast<std::uint32_t>(in.index)));
+            tags_dirty = true;
+            break;
+        case Kind::DeleteTag:
+            (void)tag_store.delete_tag(in.text);
+            if (active_tag_id_ == in.text) {
+                active_tag_id_.clear();
+                workspace->active_model().clear_tag_filter();
+            }
+            tags_dirty = true;
+            break;
+        case Kind::CloseTagsPopup:
+            show_tags_popup_ = false;
+            tags_popup_.reset_editor();
+            break;
+        case Kind::ShelfReorder: (void)shelf_items.move_item(in.row, in.row_last); break;
+        case Kind::ShelfOpenItem:
+            if (in.index < shelf_items.items().size()) {
+                const Path p = shelf_items.items()[in.index].path;
+                if (in.additive) {
+                    (void)workspace->open_tab(p, false);
+                } else {
+                    leave_trash_view();
+                    workspace->navigate_active(p);
+                }
+            }
+            break;
+        case Kind::ShelfItemMenu:
+            if (in.index < shelf_items.items().size()) {
+                menu_target_path = shelf_items.items()[in.index].path;
+                open_context_menu_at(menu::MenuKind::ListRow, in.x, in.y, {});
+            }
+            break;
+        case Kind::DiskUsageDrillDown:
+            if (disk_root_) {
+                const disk_usage::DiskNode* curr =
+                    disk_stack_.empty() ? &*disk_root_ : disk_stack_.back();
+                for (const auto& ch : curr->children) {
+                    if (ch.path == in.path) {
+                        disk_stack_.push_back(&ch);
+                        disk_crumbs_.push_back(ch.name);
+                        disk_largest_ = disk_usage::flatten_largest(ch, 100, true);
+                        break;
+                    }
+                }
+            }
+            break;
+        case Kind::DiskUsageUp:
+            if (!disk_stack_.empty()) {
+                disk_stack_.pop_back();
+                if (!disk_crumbs_.empty()) {
+                    disk_crumbs_.pop_back();
+                }
+                const disk_usage::DiskNode* curr =
+                    disk_stack_.empty() ? &*disk_root_ : disk_stack_.back();
+                if (curr != nullptr) {
+                    disk_largest_ = disk_usage::flatten_largest(*curr, 100, true);
+                }
+            }
+            break;
+        case Kind::DiskUsageRescan: execute(Command{CommandId::OpenDiskUsage, 0}); break;
+        case Kind::DiskUsageCancel: disk_stop_.request_stop(); break;
+        case Kind::DiskUsageOpenPath:
+            show_disk_usage_ = false;
+            disk_stop_.request_stop();
+            leave_trash_view();
+            workspace->navigate_active(in.path);
+            break;
+        case Kind::DiskUsageClose:
+            show_disk_usage_ = false;
+            disk_stop_.request_stop();
+            break;
+        case Kind::PropertiesSelectTab:
+            properties_view_.set_tab(static_cast<ui::PropertiesTab>(std::min<std::size_t>(
+                in.index, static_cast<std::size_t>(ui::PropertiesTab::Count) - 1)));
+            break;
+        case Kind::PropertiesApplyMode:
+            if (properties_) {
+                const Path p = properties_->path;
+                const properties::PosixMode mode{static_cast<std::uint32_t>(in.index)};
+                const bool rec = in.additive;
+                if (auto res = properties::apply_posix_mode(p, mode, rec); res) {
+                    if (auto updated = properties::read_file_properties(p); updated) {
+                        properties_ = std::move(*updated);
+                    }
+                    toast("Permissions updated");
+                } else {
+                    toast(res.error().message, true);
+                }
+            }
+            break;
+        case Kind::PropertiesStartHash:
+            if (properties_ && !hashing_.load()) {
+                hash_stop_.request_stop();
+                hash_stop_ = std::stop_source{};
+                hashing_.store(true);
+                hash_result_.reset();
+                const Path p = properties_->path;
+                hash_worker_ = std::jthread([this, p, st = hash_stop_.get_token()] {
+                    auto res = properties::compute_hashes(
+                        p, {},
+                        [this](const properties::HashProgress& pr) {
+                            std::lock_guard lock(worker_mu_);
+                            hash_pending_progress_ = pr;
+                        },
+                        st);
+                    hashing_.store(false);
+                    if (res) {
+                        std::lock_guard lock(worker_mu_);
+                        hash_pending_result_ = std::move(*res);
+                        hash_pending_ready_ = true;
+                    }
+                    if (wake_cb) {
+                        wake_cb();
+                    }
+                });
+            }
+            break;
+        case Kind::PropertiesCancelHash: hash_stop_.request_stop(); break;
+        case Kind::PropertiesRefreshLockers:
+            if (properties_) {
+                if (auto l = properties::find_locking_processes(properties_->path); l) {
+                    lockers_ = std::move(*l);
+                }
+            }
+            break;
+        case Kind::PropertiesToggleTag:
+            if (properties_) {
+                (void)tag_store.toggle(properties_->path, in.text);
+                tags_dirty = true;
+            }
+            break;
+        case Kind::PropertiesClose:
+            show_properties_ = false;
+            hash_stop_.request_stop();
+            break;
+        case Kind::OrganizerPreview: {
+            const Path root = workspace->active_model().current_dir();
+            const auto now_ts = std::chrono::time_point_cast<std::chrono::nanoseconds>(
+                std::chrono::system_clock::now());
+            organizer_plan_ = organizer::dry_run_plan(root, workspace->active_model().entries(),
+                                                      organizer_rules_, now_ts);
+            break;
+        }
+        case Kind::OrganizerApply:
+            if (organizer_plan_ && organizer_plan_->can_apply() && file_ops && file_ops->queue()) {
+                const organizer::OrganizerPlan plan = *organizer_plan_;
+                std::vector<Path> affected;
+                for (const auto& s : plan.steps) {
+                    if (s.status == organizer::StepStatus::Ready) {
+                        affected.push_back(s.source);
+                    }
+                }
+                auto r = file_ops->queue()->submit_custom(
+                    ops::OpKind::Move, affected, plan.root,
+                    [plan](const ops::EngineOptions& eo, const ops::ConflictResolver& res,
+                           const ops::ProgressSink& ps, const std::stop_token& st) {
+                        return organizer::apply_organizer_plan(plan, eo, res, ps, st);
+                    });
+                if (!r) {
+                    toast(r.error().message, true);
+                } else {
+                    show_organizer_ = false;
+                }
+            }
+            break;
+        case Kind::OrganizerUndo:
+            if (file_ops) {
+                file_ops->undo();
+            }
+            break;
+        case Kind::OrganizerSaveRules:
+            if (persist_phase8 && !config_root.empty()) {
+                (void)organizer::save_rules(config_root / organizer::kOrganizerRulesFileName,
+                                            organizer_rules_);
+            }
+            break;
+        case Kind::OrganizerClose: show_organizer_ = false; break;
+        case Kind::SetThemeId: {
+            Theme cur_base = theme;
+            previous_palette = resolve_palette(appearance_settings.theme_id, cur_base);
+            appearance_settings.theme_id = in.text;
+            apply_appearance_settings();
+            appearance_dirty = true;
+            fade_start_ms = animations ? now_ms() : -1.0;
+            break;
+        }
+        case Kind::SetBackdropStyle:
+            appearance_settings.backdrop = static_cast<appearance::BackdropStyle>(in.index);
+            appearance_dirty = true;
+            break;
+        case Kind::SetAccentColor:
+            if (in.additive) {
+                appearance_settings.accent_override =
+                    ui::unpack_rgba8(static_cast<std::uint32_t>(in.index));
+            } else {
+                appearance_settings.accent_override.reset();
+            }
+            apply_appearance_settings();
+            appearance_dirty = true;
+            break;
+        case Kind::SetFollowSystemAccent:
+            appearance_settings.follow_system_accent = in.additive;
+            apply_appearance_settings();
+            appearance_dirty = true;
+            break;
+        case Kind::SetIconPack:
+            appearance_settings.icon_pack = in.text;
+            if (!config_root.empty()) {
+                icon_pack_.load_from_dir(appearance::theme_icons_dir(config_root, in.text));
+            } else {
+                icon_pack_.clear();
+            }
+            appearance_dirty = true;
+            break;
+        case Kind::SetShowCommandBar:
+            appearance_settings.show_command_bar = in.additive;
+            appearance_dirty = true;
+            break;
+        case Kind::SetAddressBarCommands:
+            appearance_settings.address_bar_commands = in.additive;
+            view.set_path_options(&alias_store, appearance_settings.address_bar_commands);
+            appearance_dirty = true;
+            break;
+        case Kind::SpeedTestStart:
+            speed_test_view_.start(in.path.empty() ? workspace->active_model().current_dir()
+                                                   : in.path);
+            break;
+        case Kind::SpeedTestCancel: speed_test_view_.cancel(); break;
+        case Kind::SpeedTestClose:
+            show_speed_test_ = false;
+            speed_test_view_.reset();
+            break;
         default: break;
         }
     }
@@ -4747,6 +5602,16 @@ void App::Impl::draw_frame(double t_ms, double dt_ms) {
                                           static_cast<double>(h) / scale);
         frame.content = dock.list;
     }
+    // v0.2.0 command bar: collapsible strip at the top of the pane area.
+    ui::RectF cmd_bar_rect{};
+    if (appearance_settings.show_command_bar) {
+        const float ch = command_bar_.preferred_height(painter);
+        if (ch > 0.0F && ch < frame.content.h) {
+            cmd_bar_rect = ui::RectF{frame.content.x, frame.content.y, frame.content.w, ch};
+            frame.content.y += ch;
+            frame.content.h -= ch;
+        }
+    }
     // v0.2.0 staging shelf: a strip along the bottom of the pane area while it is shown.
     ui::RectF shelf_rect{};
     if (shelf_visible) {
@@ -4893,6 +5758,20 @@ void App::Impl::draw_frame(double t_ms, double dt_ms) {
     frame.ops_hit = [this](float x, float y) { return ops_view.hit(x, y); };
     view.update(frame);
     view.draw(frame);
+    if (cmd_bar_rect.h > 0.0F) {
+        const ui::CommandBarFrame cbf{
+            .painter = painter,
+            .palette = pal,
+            .pointer = popup ? masked : pointer,
+            .queue = queue,
+            .intents = intents,
+            .bounds = cmd_bar_rect,
+            .visible = true,
+            .enabled = !popup,
+            .icon_pack = icon_pack_.empty() ? nullptr : &icon_pack_,
+        };
+        command_bar_.draw(cbf);
+    }
     if (shelf_rect.h > 0.0F) {
         const ui::ShelfFrame shelf_frame{
             .painter = painter,
@@ -4905,6 +5784,9 @@ void App::Impl::draw_frame(double t_ms, double dt_ms) {
             .visible = true,
             .enabled = !popup,
             .expanded = shelf_view.expanded(),
+            .selected_index = static_cast<std::size_t>(-1),
+            .icon_pack = icon_pack_.empty() ? nullptr : &icon_pack_,
+            .drop_hover = false,
         };
         shelf_view.draw(shelf_frame);
     }
@@ -4970,6 +5852,108 @@ void App::Impl::draw_frame(double t_ms, double dt_ms) {
         if (ev.apply_request) {
             file_ops->submit_batch_rename(*ev.apply_request);
         }
+    }
+    if (show_tags_popup_) {
+        const float tw = std::min(painter.px(380.0F), full_viewport.w - painter.px(32.0F));
+        const float th = std::min(painter.px(440.0F), full_viewport.h - painter.px(32.0F));
+        const ui::RectF tags_rect{std::floor((full_viewport.w - tw) * 0.5F),
+                                  std::floor((full_viewport.h - th) * 0.5F), tw, th};
+        const ui::TagsPopupFrame tpf{
+            .painter = painter,
+            .palette = pal,
+            .pointer = pointer,
+            .intents = intents,
+            .bounds = tags_rect,
+            .tags = tag_store.definitions(),
+            .visible = true,
+            .enabled = true,
+        };
+        tags_popup_.draw(tpf);
+    }
+    if (show_properties_) {
+        const float pw = std::min(painter.px(540.0F), full_viewport.w - painter.px(32.0F));
+        const float ph = std::min(painter.px(580.0F), full_viewport.h - painter.px(32.0F));
+        const ui::RectF props_rect{std::floor((full_viewport.w - pw) * 0.5F),
+                                   std::floor((full_viewport.h - ph) * 0.5F), pw, ph};
+        std::vector<std::string> assigned_ids;
+        if (properties_) {
+            assigned_ids = tag_store.tag_ids_for(properties_->path);
+        }
+        const ui::PropertiesFrame pf{
+            .painter = painter,
+            .palette = pal,
+            .pointer = pointer,
+            .intents = intents,
+            .bounds = props_rect,
+            .props = properties_ ? &*properties_ : nullptr,
+            .available_tags = tag_store.definitions(),
+            .assigned_tag_ids = assigned_ids,
+            .lockers = lockers_,
+            .hash_result = hash_result_ ? &*hash_result_ : nullptr,
+            .hash_progress = hash_progress_,
+            .hashing = hashing_.load(),
+            .enabled = true,
+            .now = now,
+        };
+        properties_view_.draw(pf);
+    }
+    if (show_organizer_) {
+        const float ow = std::min(painter.px(820.0F), full_viewport.w - painter.px(32.0F));
+        const float oh = std::min(painter.px(620.0F), full_viewport.h - painter.px(32.0F));
+        const ui::RectF org_rect{std::floor((full_viewport.w - ow) * 0.5F),
+                                 std::floor((full_viewport.h - oh) * 0.5F), ow, oh};
+        const ui::OrganizerFrame of{
+            .painter = painter,
+            .palette = pal,
+            .pointer = pointer,
+            .intents = intents,
+            .body = org_rect,
+            .rules = organizer_rules_,
+            .plan = organizer_plan_ ? &*organizer_plan_ : nullptr,
+            .enabled = true,
+            .can_undo = file_ops && file_ops->undo_text().has_value(),
+            .selected_rule = organizer_view_.selected_rule(),
+        };
+        organizer_view_.draw(of);
+    }
+    if (show_disk_usage_) {
+        const disk_usage::DiskNode* node =
+            disk_stack_.empty() ? (disk_root_ ? &*disk_root_ : nullptr) : disk_stack_.back();
+        const float dw = std::min(painter.px(920.0F), full_viewport.w - painter.px(32.0F));
+        const float dh = std::min(painter.px(640.0F), full_viewport.h - painter.px(32.0F));
+        const ui::RectF disk_rect{std::floor((full_viewport.w - dw) * 0.5F),
+                                  std::floor((full_viewport.h - dh) * 0.5F), dw, dh};
+        const ui::DiskUsageFrame df{
+            .painter = painter,
+            .palette = pal,
+            .pointer = pointer,
+            .intents = intents,
+            .body = disk_rect,
+            .node = node,
+            .breadcrumbs = disk_crumbs_,
+            .largest = disk_largest_,
+            .progress = disk_scanning_.load() ? &disk_progress_ : nullptr,
+            .scanning = disk_scanning_.load(),
+            .enabled = true,
+            .use_disk_bytes = true,
+        };
+        disk_usage_view_.draw(df);
+    }
+    if (show_speed_test_) {
+        speed_test_view_.poll();
+        const float sw = std::min(painter.px(520.0F), full_viewport.w - painter.px(32.0F));
+        const float sh = std::min(painter.px(360.0F), full_viewport.h - painter.px(32.0F));
+        const ui::RectF st_rect{std::floor((full_viewport.w - sw) * 0.5F),
+                                std::floor((full_viewport.h - sh) * 0.5F), sw, sh};
+        const ui::SpeedTestFrame stf{
+            .painter = painter,
+            .palette = pal,
+            .pointer = pointer,
+            .intents = intents,
+            .body = st_rect,
+            .default_dir = workspace->active_model().current_dir(),
+        };
+        speed_test_view_.draw(stf);
     }
     if (reset_keymap_confirm) {
         renderer->fill_rect(full_viewport, pal.shadow.with_alpha(0.5F));
@@ -5516,9 +6500,11 @@ int App::run() {
             s.seq_status_text.clear();
             s.dirty = true;
         }
+        s.poll_workers();
         if (s.workspace->frame_start()) {
             s.dirty = true;
         }
+        s.sync_tab_stores();
         if (s.places->frame_start()) {
             s.dirty = true;
         }
@@ -5713,6 +6699,14 @@ int App::run() {
         if (last_frame) {
             break;
         }
+    }
+    s.disk_stop_.request_stop();
+    s.hash_stop_.request_stop();
+    if (s.disk_worker_.joinable()) {
+        s.disk_worker_.join();
+    }
+    if (s.hash_worker_.joinable()) {
+        s.hash_worker_.join();
     }
     s.final_save(); // quit, window close or max_frames: the session is written synchronously
     SDL_HideWindow(s.window.get());

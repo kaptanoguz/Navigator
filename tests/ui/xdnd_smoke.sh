@@ -29,7 +29,7 @@ drag() { # drag NAME SCRIPT END_X : press on the first row, drag right to END_X,
     "$recv" "$root/recv.txt" 800 20 280 300 >"$root/recv.log" 2>&1 &
     RP=$!
     "$bin" --frames 700 --no-session --no-index --size 720x480 --config-dir "$root/cfg" \
-        --cache-dir "$root/cache" --trash-dir "$root/trash" --debug-script "cmd:view.toggle_sidebar;$script" \
+        --cache-dir "$root/cache" --trash-dir "$root/trash" --debug-script "cmd:view.toggle_sidebar;cmd:view.toggle_command_bar;$script" \
         "$root/A" >"$root/nav-$name.log" 2>&1 &
     NP=$!
     wid=""
