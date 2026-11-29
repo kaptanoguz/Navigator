@@ -12,6 +12,7 @@
 #include <utility>
 #include <vector>
 
+#include <navigator/aliases.hpp>
 #include <navigator/fs.hpp>
 #include <navigator/path_input.hpp>
 
@@ -610,3 +611,173 @@ std::string format_paths_for_copy(Span<const Path> paths, PathQuoting quoting) {
 }
 
 } // namespace navigator::path_input
+
+// ---------------------------------------------------------------------------------------------
+// v0.2.0 address bar: path vs. command classification (navigator/aliases.hpp)
+// ---------------------------------------------------------------------------------------------
+
+namespace navigator::aliases {
+namespace {
+
+[[nodiscard]] constexpr bool is_space(char c) noexcept {
+    return c == ' ' || c == '\t' || c == '\n' || c == '\r' || c == '\v' || c == '\f';
+}
+
+[[nodiscard]] std::string_view trim_ascii(std::string_view s) noexcept {
+    while (!s.empty() && is_space(s.front())) {
+        s.remove_prefix(1);
+    }
+    while (!s.empty() && is_space(s.back())) {
+        s.remove_suffix(1);
+    }
+    return s;
+}
+
+[[nodiscard]] constexpr bool is_alpha(char c) noexcept {
+    return (c >= 'A' && c <= 'Z') || (c >= 'a' && c <= 'z');
+}
+
+[[nodiscard]] constexpr bool is_digit(char c) noexcept { return c >= '0' && c <= '9'; }
+
+// RFC 3986 scheme followed by "://": "smb://host", "file:///x", "https://...".
+[[nodiscard]] bool looks_like_uri(std::string_view s) noexcept {
+    if (s.empty() || !is_alpha(s.front())) {
+        return false;
+    }
+    std::size_t i = 1;
+    while (i < s.size() &&
+           (is_alpha(s[i]) || is_digit(s[i]) || s[i] == '+' || s[i] == '-' || s[i] == '.')) {
+        ++i;
+    }
+    return s.substr(i, 3) == "://";
+}
+
+} // namespace
+
+Result<std::vector<std::string>> tokenize_command(std::string_view input) {
+    try {
+        std::vector<std::string> argv;
+        std::string cur;
+        bool in_token = false;
+        std::size_t i = 0;
+        while (i < input.size()) {
+            const char c = input[i];
+            if (is_space(c)) {
+                if (in_token) {
+                    argv.push_back(std::move(cur));
+                    cur.clear();
+                    in_token = false;
+                }
+                ++i;
+                continue;
+            }
+            if (c == '\'') {
+                const auto close = input.find('\'', i + 1);
+                if (close == std::string_view::npos) {
+                    return fail(ErrorCode::InvalidArgument, "unterminated single quote");
+                }
+                cur.append(input.substr(i + 1, close - i - 1));
+                in_token = true;
+                i = close + 1;
+                continue;
+            }
+            if (c == '"') {
+                ++i;
+                bool closed = false;
+                while (i < input.size()) {
+                    const char d = input[i];
+                    if (d == '"') {
+                        closed = true;
+                        ++i;
+                        break;
+                    }
+                    // POSIX: inside double quotes a backslash escapes only $ ` " \ and newline.
+                    if (d == '\\' && i + 1 < input.size()) {
+                        const char n = input[i + 1];
+                        if (n == '\n') {
+                            i += 2;
+                            continue;
+                        }
+                        if (n == '$' || n == '`' || n == '"' || n == '\\') {
+                            cur.push_back(n);
+                            i += 2;
+                            continue;
+                        }
+                    }
+                    cur.push_back(d);
+                    ++i;
+                }
+                if (!closed) {
+                    return fail(ErrorCode::InvalidArgument, "unterminated double quote");
+                }
+                in_token = true;
+                continue;
+            }
+            if (c == '\\') {
+                if (i + 1 < input.size()) {
+                    if (input[i + 1] != '\n') { // backslash-newline is a line continuation
+                        cur.push_back(input[i + 1]);
+                        in_token = true;
+                    }
+                    i += 2;
+                } else {
+                    cur.push_back('\\'); // a trailing backslash stays literal
+                    in_token = true;
+                    ++i;
+                }
+                continue;
+            }
+            cur.push_back(c);
+            in_token = true;
+            ++i;
+        }
+        if (in_token) {
+            argv.push_back(std::move(cur));
+        }
+        if (argv.empty()) {
+            return fail(ErrorCode::InvalidArgument, "empty command");
+        }
+        return argv;
+    } catch (const std::bad_alloc&) {
+        return fail(ErrorCode::OutOfMemory, "out of memory tokenizing a command");
+    }
+}
+
+ParsedAddressInput classify_address_input(std::string_view input, const AliasStore& aliases,
+                                          bool commands_enabled, bool path_exists) {
+    ParsedAddressInput out;
+    out.raw = std::string(input);
+    const std::string_view text = trim_ascii(input);
+    if (text.empty()) {
+        out.kind = AddressInputKind::Empty;
+        return out;
+    }
+    if (looks_like_uri(text)) {
+        out.kind = AddressInputKind::Uri;
+        return out;
+    }
+    if (text.front() == '@') {
+        if (auto expanded = aliases.resolve_alias_path(text)) {
+            out.kind = AddressInputKind::Path;
+            out.alias_expanded_path = std::move(expanded);
+            return out;
+        }
+    }
+    const char first = text.front();
+    if (first == '/' || first == '~' || first == '.' || first == '$' || first == '%' ||
+        path_exists) {
+        out.kind = AddressInputKind::Path;
+        return out;
+    }
+    if (commands_enabled) {
+        if (auto argv = tokenize_command(text)) {
+            out.kind = AddressInputKind::Command;
+            out.command_argv = std::move(*argv);
+            return out;
+        }
+    }
+    out.kind = AddressInputKind::Path;
+    return out;
+}
+
+} // namespace navigator::aliases

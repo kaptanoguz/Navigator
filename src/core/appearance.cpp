@@ -1,4 +1,6 @@
-// src/core/appearance.cpp — Phase 9B appearance settings and custom JSON theme schemes.
+// src/core/appearance.cpp — Phase 9B appearance settings and custom JSON theme schemes, plus the
+// v0.2.0 fields (backdrop, accent override, system accent, icon pack, command bar, address-bar
+// commands) and the new built-in theme ids.
 #include <algorithm>
 #include <array>
 #include <cstdio>
@@ -61,6 +63,42 @@ void read_opt_color(const InJson& obj, const char* key, std::optional<Rgba8>& ou
             out = *c;
         }
     }
+}
+
+[[nodiscard]] bool is_ascii_space(char c) noexcept {
+    return c == ' ' || c == '\t' || c == '\n' || c == '\r' || c == '\f' || c == '\v';
+}
+
+[[nodiscard]] std::string trimmed(std::string_view s) {
+    while (!s.empty() && is_ascii_space(s.front())) {
+        s.remove_prefix(1);
+    }
+    while (!s.empty() && is_ascii_space(s.back())) {
+        s.remove_suffix(1);
+    }
+    return std::string(s);
+}
+
+// icon_pack names a folder under themes/ (theme_icons_dir): anything that is not a single plain
+// path component ("", ".", "..", '/', NUL) falls back to the built-in icons.
+[[nodiscard]] std::string sanitize_icon_pack(std::string_view name) {
+    std::string s = trimmed(name);
+    if (s == "." || s == ".." || s.find('/') != std::string::npos ||
+        s.find('\0') != std::string::npos) {
+        return {};
+    }
+    return s;
+}
+
+// The header's normalize() plus the v0.2.0 rules that need non-constexpr work.
+[[nodiscard]] AppearanceSettings normalize_v2(AppearanceSettings s) {
+    s.theme_id = trimmed(s.theme_id);
+    s = normalize(std::move(s));
+    s.icon_pack = sanitize_icon_pack(s.icon_pack);
+    if (s.accent_override.has_value()) {
+        s.accent_override->a = 255; // an accent is always opaque
+    }
+    return s;
 }
 
 } // namespace
@@ -132,7 +170,7 @@ std::optional<UiDensity> parse_density(std::string_view name) noexcept {
 
 Result<std::string> to_json(const AppearanceSettings& settings) {
     try {
-        const AppearanceSettings s = normalize(settings);
+        const AppearanceSettings s = normalize_v2(settings);
         OutJson root = OutJson::object();
         root["version"] = AppearanceSettings::kVersion;
         root["theme"] = s.theme_id;
@@ -142,9 +180,22 @@ Result<std::string> to_json(const AppearanceSettings& settings) {
         root["corner_radius"] = s.corner_radius_dp;
         root["animations"] = s.animations;
         root["alternating_rows"] = s.alternating_rows;
+        root["backdrop"] = std::string(to_string(s.backdrop));
+        if (s.accent_override.has_value()) {
+            root["accent_override"] = format_hex_color(*s.accent_override);
+        } else {
+            root["accent_override"] = nullptr;
+        }
+        root["follow_system_accent"] = s.follow_system_accent;
+        root["icon_pack"] = s.icon_pack;
+        root["show_command_bar"] = s.show_command_bar;
+        root["address_bar_commands"] = s.address_bar_commands;
         return dump(root);
     } catch (const std::bad_alloc&) {
         return fail(ErrorCode::OutOfMemory, "out of memory serializing appearance settings");
+    } catch (const nlohmann::json::exception& e) {
+        return fail(ErrorCode::InvalidArgument,
+                    std::string("appearance settings are not valid UTF-8: ") + e.what());
     }
 }
 
@@ -175,7 +226,23 @@ Result<AppearanceSettings> appearance_from_json(std::string_view text) {
         }
         s.animations = as_bool(member(root, "animations"), s.animations);
         s.alternating_rows = as_bool(member(root, "alternating_rows"), s.alternating_rows);
-        return normalize(std::move(s));
+        if (const auto b = as_string(member(root, "backdrop"))) {
+            if (const auto pb = parse_backdrop(*b)) {
+                s.backdrop = *pb;
+            }
+        }
+        if (const auto a = as_string(member(root, "accent_override"))) {
+            s.accent_override = parse_hex_color(trimmed(*a)); // invalid -> no override
+        }
+        s.follow_system_accent =
+            as_bool(member(root, "follow_system_accent"), s.follow_system_accent);
+        if (const auto ip = as_string(member(root, "icon_pack"))) {
+            s.icon_pack = *ip;
+        }
+        s.show_command_bar = as_bool(member(root, "show_command_bar"), s.show_command_bar);
+        s.address_bar_commands =
+            as_bool(member(root, "address_bar_commands"), s.address_bar_commands);
+        return normalize_v2(std::move(s));
     } catch (const std::bad_alloc&) {
         return fail(ErrorCode::OutOfMemory, "out of memory parsing appearance settings");
     }
@@ -322,7 +389,7 @@ std::vector<ThemeScheme> list_custom_themes(const Path& dir) {
             continue;
         }
         auto loaded = load_theme_scheme(Path{entry.path().string()});
-        if (loaded && loaded->id != kBuiltinDarkId && loaded->id != kBuiltinLightId) {
+        if (loaded && !is_builtin_theme_id(loaded->id)) {
             out.push_back(std::move(*loaded));
         }
     }

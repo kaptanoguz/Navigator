@@ -1,6 +1,8 @@
 // tests/core/appearance_test.cpp — Phase 9B appearance settings and custom JSON theme tests.
+#include <filesystem>
 #include <fstream>
 #include <string>
+#include <string_view>
 
 #include <catch2/catch_test_macros.hpp>
 
@@ -87,15 +89,15 @@ TEST_CASE("Custom ThemeScheme JSON load, fallback, and directory scan", "[core][
 
     // Valid custom theme.
     ThemeScheme nord;
-    nord.id = "nord";
-    nord.name = "Nord";
+    nord.id = "frost";
+    nord.name = "Frost";
     nord.base = Theme::Dark;
     nord.colors.background = Rgba8{0x2E, 0x34, 0x40, 0xFF};
     nord.colors.accent = Rgba8{0x88, 0xC0, 0xD0, 0xFF};
     const auto nord_json = to_json(nord);
     REQUIRE(nord_json.has_value());
     {
-        std::ofstream out((dir / "nord.json").native());
+        std::ofstream out((dir / "frost.json").native());
         out << *nord_json;
     }
     // Theme without explicit id derives id from stem; invalid color field is ignored leniently.
@@ -111,8 +113,8 @@ TEST_CASE("Custom ThemeScheme JSON load, fallback, and directory scan", "[core][
 
     const auto list = list_custom_themes(dir);
     REQUIRE(list.size() == 2);
-    CHECK(list[0].id == "nord");
-    CHECK(list[0].name == "Nord");
+    CHECK(list[0].id == "frost");
+    CHECK(list[0].name == "Frost");
     CHECK(list[0].base == Theme::Dark);
     CHECK(list[0].colors.accent == Rgba8{0x88, 0xC0, 0xD0, 0xFF});
 
@@ -121,4 +123,104 @@ TEST_CASE("Custom ThemeScheme JSON load, fallback, and directory scan", "[core][
     CHECK(list[1].base == Theme::Light);
     CHECK(list[1].colors.background == Rgba8{0xFA, 0xF6, 0xEE, 0xFF});
     CHECK_FALSE(list[1].colors.accent.has_value());
+}
+
+TEST_CASE("v0.2.0 appearance fields round-trip and normalize", "[core][appearance]") {
+    AppearanceSettings s;
+    CHECK(s.backdrop == BackdropStyle::SoftTint);
+    CHECK_FALSE(s.accent_override.has_value());
+    CHECK(s.show_command_bar);
+    CHECK(s.address_bar_commands);
+
+    s.theme_id = std::string(kBuiltinCatppuccinId);
+    s.backdrop = BackdropStyle::GlassWash;
+    s.accent_override = Rgba8{0x12, 0x34, 0x56, 0xFF};
+    s.follow_system_accent = true;
+    s.icon_pack = "papirus";
+    s.show_command_bar = false;
+    s.address_bar_commands = false;
+
+    const auto json = to_json(s);
+    REQUIRE(json.has_value());
+    CHECK(json->find("\"backdrop\": \"glass_wash\"") != std::string::npos);
+    CHECK(json->find("\"accent_override\": \"#123456\"") != std::string::npos);
+    const auto parsed = appearance_from_json(*json);
+    REQUIRE(parsed.has_value());
+    CHECK(*parsed == s);
+
+    SECTION("older settings.json without v0.2.0 keys keeps the defaults") {
+        const auto old = appearance_from_json(R"({"version": 1, "theme": "dark"})");
+        REQUIRE(old.has_value());
+        CHECK(*old == AppearanceSettings{});
+    }
+
+    SECTION("invalid values are ignored or sanitized") {
+        const auto bad = appearance_from_json(
+            R"({"theme": "  nord  ", "backdrop": "neon", "accent_override": "zzz",
+                "follow_system_accent": "yes", "icon_pack": "../../etc",
+                "show_command_bar": 0, "address_bar_commands": null})");
+        REQUIRE(bad.has_value());
+        CHECK(bad->theme_id == "nord");
+        CHECK(bad->backdrop == BackdropStyle::SoftTint);
+        CHECK_FALSE(bad->accent_override.has_value());
+        CHECK_FALSE(bad->follow_system_accent);
+        CHECK(bad->icon_pack.empty());
+        CHECK(bad->show_command_bar);
+        CHECK(bad->address_bar_commands);
+    }
+
+    SECTION("accent override is forced opaque; null clears it") {
+        const auto a = appearance_from_json(R"({"accent_override": "#11223380"})");
+        REQUIRE(a.has_value());
+        CHECK(a->accent_override == Rgba8{0x11, 0x22, 0x33, 0xFF});
+        const auto n = appearance_from_json(R"({"accent_override": null})");
+        REQUIRE(n.has_value());
+        CHECK_FALSE(n->accent_override.has_value());
+    }
+
+    SECTION("icon pack must be a single path component") {
+        for (const char* bad_pack : {".", "..", "a/b", "/abs"}) {
+            AppearanceSettings x;
+            x.icon_pack = bad_pack;
+            const auto j = to_json(x);
+            REQUIRE(j.has_value());
+            const auto back = appearance_from_json(*j);
+            REQUIRE(back.has_value());
+            CHECK(back->icon_pack.empty());
+        }
+    }
+}
+
+TEST_CASE("Built-in theme ids and backdrop tokens", "[core][appearance]") {
+    for (const std::string_view id : {kBuiltinDarkId, kBuiltinLightId, kBuiltinBlackId,
+                                      kBuiltinNordId, kBuiltinCatppuccinId, kBuiltinSlateId}) {
+        CHECK(is_builtin_theme_id(id));
+    }
+    CHECK(kBuiltinBlackId == "oled_black");
+    CHECK(kBuiltinNordId == "nord");
+    CHECK(kBuiltinCatppuccinId == "catppuccin_mocha");
+    CHECK(kBuiltinSlateId == "warm_slate");
+    CHECK_FALSE(is_builtin_theme_id("paper"));
+
+    for (const auto style :
+         {BackdropStyle::Solid, BackdropStyle::SoftTint, BackdropStyle::GlassWash}) {
+        CHECK(parse_backdrop(to_string(style)) == style);
+    }
+    CHECK_FALSE(parse_backdrop("Solid").has_value());
+
+    // A custom theme file reusing a built-in id is not listed twice.
+    navigator::test::TempDir tmp;
+    const Path dir = themes_dir(tmp.path());
+    std::filesystem::create_directories(dir.native());
+    {
+        std::ofstream out((dir / "nord.json").native());
+        out << R"({"id": "nord", "name": "My Nord"})";
+    }
+    {
+        std::ofstream out((dir / "mine.json").native());
+        out << R"({"name": "Mine"})";
+    }
+    const auto list = list_custom_themes(dir);
+    REQUIRE(list.size() == 1);
+    CHECK(list[0].id == "mine");
 }

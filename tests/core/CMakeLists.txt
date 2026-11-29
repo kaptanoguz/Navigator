@@ -2,6 +2,7 @@
 # temp_directory_path()/navigator-test-<random> directory (temp_dir.hpp) and removes it.
 
 add_executable(navigator_core_tests
+    aliases_test.cpp
     appearance_test.cpp
     fold_into_test.cpp
     layout_files_test.cpp
@@ -10,11 +11,15 @@ add_executable(navigator_core_tests
     layout_test.cpp
     listing_test.cpp
     names_test.cpp
+    organizer_test.cpp
     path_input_test.cpp
     perf_test.cpp
     places_json_test.cpp
     places_test.cpp
+    shelf_test.cpp
     sort_test.cpp
+    tags_test.cpp
+    treemap_test.cpp
     view_settings_test.cpp
     walk_test.cpp
 )
