@@ -76,6 +76,7 @@
 #include <cmath>
 #include <cstdio>
 #include <cstdlib>
+#include <filesystem>
 #include <fstream>
 #include <functional>
 #include <map>
@@ -100,6 +101,7 @@
 #include <navigator/layout.hpp>
 #include <navigator/menu.hpp>
 #include <navigator/openwith.hpp>
+#include <navigator/ops.hpp>
 #include <navigator/palette.hpp>
 #include <navigator/path_input.hpp>
 #include <navigator/places.hpp>
@@ -170,6 +172,19 @@
 
 namespace navigator {
 namespace {
+
+// v0.2.0 shelf "Compress Here": the first free "Shelf.zip", "Shelf (2).zip", ... in `folder`.
+Path free_shelf_archive(const Path& folder) {
+    Path candidate = folder / "Shelf.zip";
+    for (unsigned n = 2; n < 10000; ++n) {
+        std::error_code ec;
+        if (!std::filesystem::exists(candidate, ec) && !ec) {
+            break;
+        }
+        candidate = folder / ("Shelf (" + std::to_string(n) + ").zip");
+    }
+    return candidate;
+}
 
 constexpr const char* kRenderDriverPreference = "gpu,vulkan,opengl,software";
 constexpr int kMinWindowWidth = 720; // logical px
@@ -2712,6 +2727,65 @@ void App::Impl::execute(const Command& command) {
         persist_view_change(m);
         return;
     }
+    case CommandId::ShelfCopyHere:
+    case CommandId::ShelfMoveHere: {
+        if (shelf_items.empty() || !file_ops) {
+            break;
+        }
+        std::vector<Path> items;
+        for (const shelf::ShelfItem& item : shelf_items.items()) {
+            items.push_back(item.path);
+        }
+        const bool move = command.id == CommandId::ShelfMoveHere;
+        file_ops->transfer(std::move(items), workspace->active_model().current_dir(),
+                           move ? transfer::DropAction::Move : transfer::DropAction::Copy);
+        if (move) {
+            // The moved items leave the shelf; the operation itself is undoable from the ops view.
+            shelf_items.clear();
+            shelf_visible = false;
+        }
+        break;
+    }
+    case CommandId::ShelfCompressHere: {
+        ops::IOperationQueue* q = file_ops ? file_ops->queue() : nullptr;
+        if (shelf_items.empty() || q == nullptr) {
+            break;
+        }
+        std::vector<Path> items;
+        for (const shelf::ShelfItem& item : shelf_items.items()) {
+            items.push_back(item.path);
+        }
+        const Path folder = workspace->active_model().current_dir();
+        const Path dest = free_shelf_archive(folder);
+        auto started = q->submit_custom(
+            ops::OpKind::Copy, items, folder,
+            [items, dest, folder](const ops::EngineOptions&, const ops::ConflictResolver&,
+                                  const ops::ProgressSink&,
+                                  const std::stop_token& st) -> Result<ops::OpResult> {
+                auto made = archive::create_archive(items, dest, {}, nullptr, st);
+                if (!made) {
+                    return Unexpected<Error>(made.error());
+                }
+                ops::OpResult r;
+                r.kind = ops::OpKind::Copy;
+                ops::ItemOutcome o;
+                o.source = items.front();
+                o.destination = *made;
+                o.status = ops::ItemStatus::Done;
+                r.items.push_back(o);
+                r.done = 1;
+                r.touched_folders.push_back(folder);
+                return r;
+            });
+        if (!started) {
+            toast(started.error().message, true);
+        }
+        break;
+    }
+    case CommandId::ShelfClear:
+        shelf_items.clear();
+        shelf_visible = false;
+        break;
     case CommandId::ToggleCommandBar:
         appearance_settings.show_command_bar = !appearance_settings.show_command_bar;
         appearance_dirty = true;
