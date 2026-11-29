@@ -23,8 +23,10 @@
 #include <string>
 #include <vector>
 
+#include <navigator/appearance.hpp>
 #include <navigator/layout.hpp>
 #include <navigator/places.hpp>
+#include <navigator/tags.hpp>
 #include <navigator/types.hpp>
 #include <navigator/volume.hpp>
 
@@ -40,7 +42,8 @@ enum class SidebarRowKind : std::uint8_t {
     Recent,
     Place,
     Volume,
-    Empty, // hint row of an empty Bookmarks / Recents section (not focusable)
+    Tag,
+    Empty, // hint row of an empty Bookmarks / Recents / Tags section (not focusable)
 };
 
 struct SidebarRow {
@@ -66,7 +69,11 @@ struct SidebarRow {
     bool collapsed = false;
     std::size_t count = 0;     // items in the section (Recents: all entries, not just shown ones)
     bool tracking_off = false; // Recents header / empty row: RecentsOptions::enabled == false
-    bool highlighted = false;  // contains the active pane's folder (one row at most)
+    bool highlighted = false;  // contains the active pane's folder or active tag (one row at most)
+    // Phase 12 (v0.2.0): Tags section rows.
+    bool is_tags_section = false;
+    std::string tag_id;
+    appearance::Rgba8 tag_color{};
 
     [[nodiscard]] bool focusable() const noexcept { return kind != SidebarRowKind::Empty; }
     [[nodiscard]] bool item() const noexcept {
@@ -88,12 +95,19 @@ struct SidebarTrash {
     bool active = false;   // the active tab shows the Trash view: this row is the highlighted one
 };
 
+// Phase 12 (v0.2.0): optional Color Tags section in the sidebar. When `store == nullptr`, no Tags
+// section is emitted.
+struct SidebarTags {
+    const tags::TagStore* store = nullptr;
+    std::string active_tag_id;
+    bool collapsed = false;
+};
+
 // The rows for one frame. `active_folder` may be empty (nothing highlighted).
-[[nodiscard]] std::vector<SidebarRow> build_sidebar_rows(const PlacesModel& model,
-                                                         const layout::SidebarState& state,
-                                                         const Path& active_folder,
-                                                         std::size_t max_recents = kMaxRecentRows,
-                                                         const SidebarTrash& trash = {});
+[[nodiscard]] std::vector<SidebarRow>
+build_sidebar_rows(const PlacesModel& model, const layout::SidebarState& state,
+                   const Path& active_folder, std::size_t max_recents = kMaxRecentRows,
+                   const SidebarTrash& trash = {}, const SidebarTags& tags = {});
 
 // Keyboard focus over rows: the next focusable row from `from` by `delta` (clamped, no wrap);
 // from == npos starts before the first / after the last row. npos when there is none.

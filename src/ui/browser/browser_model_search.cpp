@@ -129,10 +129,35 @@ std::size_t BrowserModel::flat_row_of(std::uint32_t id) const noexcept {
     return kNoRow;
 }
 
-bool BrowserModel::listing_filtering() const noexcept { return !query_.empty() || types_.active(); }
+bool BrowserModel::listing_filtering() const noexcept {
+    return !query_.empty() || types_.active() || !tag_filter_.empty();
+}
 
 bool BrowserModel::entry_shown(const fs::DirEntry& e) {
+    if (!tag_filter_.empty()) {
+        if (tag_store_ == nullptr || !tag_store_->has_tag(current_.dir / e.name, tag_filter_)) {
+            return false;
+        }
+    }
     return search::allows(types_, e) && matcher_.matches(e.name);
+}
+
+std::optional<std::unordered_set<std::string>> BrowserModel::build_tag_allowed() const {
+    if (tag_filter_.empty()) {
+        return std::nullopt;
+    }
+    std::unordered_set<std::string> allowed;
+    if (tag_store_ == nullptr) {
+        return allowed;
+    }
+    const Path norm_dir = current_.dir.lexically_normal();
+    for (const Path& p : tag_store_->paths_with_tag(tag_filter_)) {
+        const Path np = p.lexically_normal();
+        if (np.has_filename() && np.parent_path() == norm_dir) {
+            allowed.insert(np.filename().string());
+        }
+    }
+    return allowed;
 }
 
 bool BrowserModel::rows_pending() const noexcept {
@@ -290,18 +315,26 @@ void BrowserModel::rebuild_listing_rows(CursorPolicy policy, std::size_t cursor_
         }
         return;
     }
+    const std::uint64_t cur_tag_rev = tag_store_ != nullptr ? tag_store_->revision() : 0;
     const bool had_rows = !stale && !list_identity_ && list_rows_version_ == listing_version_;
     const bool narrow = had_rows && !listing_job_out_ && list_rows_types_ == types_ &&
+                        list_rows_tag_ == tag_filter_ && list_rows_tag_rev_ == cur_tag_rev &&
                         search::narrows(list_rows_query_, query_);
     const std::size_t candidates = narrow ? list_rows_.size() : entries_.size();
     const std::size_t limit = options_.ui_filter_limit;
     const bool inline_ok = suspended_ || candidates <= limit ||
                            (query_.empty() && candidates <= limit * kTypeOnlyFactor);
+    std::optional<std::unordered_set<std::string>> tag_allowed = build_tag_allowed();
     if (inline_ok) {
         std::vector<std::uint32_t> rows;
         const std::vector<std::uint32_t> subset =
             narrow ? list_rows_ : std::vector<std::uint32_t>{};
         if (filter_listing_rows(entries_, matcher_, types_, narrow ? &subset : nullptr, rows)) {
+            if (tag_allowed.has_value()) {
+                std::erase_if(rows, [&](std::uint32_t idx) {
+                    return idx >= entries_.size() || !tag_allowed->contains(entries_[idx].name);
+                });
+            }
             if (listing_job_out_) {
                 ++listing_job_;
                 listing_job_out_ = false;
@@ -321,6 +354,8 @@ void BrowserModel::rebuild_listing_rows(CursorPolicy policy, std::size_t cursor_
         list_rows_version_ = listing_version_;
         list_rows_query_ = search::Query{};
         list_rows_types_ = search::TypeFilter{};
+        list_rows_tag_.clear();
+        list_rows_tag_rev_ = 0;
         list_identity_ = false;
     }
     const std::uint64_t job = ++listing_job_;
@@ -335,14 +370,19 @@ void BrowserModel::rebuild_listing_rows(CursorPolicy policy, std::size_t cursor_
     worker().post(
         SearchWorker::kListingLane,
         [box = listing_box_, snap = listing_snapshot(), q = query_, types = types_,
-         subset = std::move(subset), job, version = listing_version_,
-         wake = options_.wake](const std::stop_token& stop) {
+         tag_allowed = std::move(tag_allowed), subset = std::move(subset), job,
+         version = listing_version_, wake = options_.wake](const std::stop_token& stop) {
             search::Matcher m(q);
             std::vector<std::uint32_t> out;
             const Result<void> r =
                 filter_listing_rows(*snap, m, types, subset ? &*subset : nullptr, out, stop);
             if (!r && r.error().code == ErrorCode::Cancelled) {
                 return;
+            }
+            if (r && tag_allowed.has_value()) {
+                std::erase_if(out, [&](std::uint32_t idx) {
+                    return idx >= snap->size() || !tag_allowed->contains((*snap)[idx].name);
+                });
             }
             ListingFilterResult res;
             res.job = job;
@@ -366,6 +406,8 @@ void BrowserModel::set_listing_rows(std::vector<std::uint32_t> rows, CursorPolic
     list_rows_version_ = listing_version_;
     list_rows_query_ = query_;
     list_rows_types_ = types_;
+    list_rows_tag_ = tag_filter_;
+    list_rows_tag_rev_ = tag_store_ != nullptr ? tag_store_->revision() : 0;
     list_identity_ = false;
     // Entries the filter hides are never selected (selection = shown rows only).
     if (std::any_of(selected_.begin(), selected_.end(), [](std::uint8_t f) { return f != 0; })) {

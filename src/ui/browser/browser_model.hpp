@@ -54,6 +54,8 @@
 #include <memory>
 #include <optional>
 #include <string>
+#include <string_view>
+#include <unordered_map>
 #include <unordered_set>
 #include <vector>
 
@@ -63,11 +65,13 @@
 #include <navigator/layout.hpp>
 #include <navigator/platform.hpp>
 #include <navigator/search.hpp>
+#include <navigator/tags.hpp>
 #include <navigator/types.hpp>
 #include <navigator/view_settings.hpp>
 #include <navigator/walk.hpp>
 #include <navigator/watch.hpp>
 
+#include "browser/folder_size_worker.hpp"
 #include "browser/listing_worker.hpp"
 #include "browser/tree_model.hpp"
 #include "browser/view_rows.hpp"
@@ -395,6 +399,23 @@ public:
         return tree_.wait_idle(timeout);
     }
 
+    // ---- Phase 12 (v0.2.0: color tags & on-demand recursive folder sizes) ---------------------
+    void set_tag_store(const tags::TagStore* store);
+    [[nodiscard]] const tags::TagStore* tag_store() const noexcept { return tag_store_; }
+    void set_tag_filter(std::string_view tag_id);
+    void clear_tag_filter();
+    [[nodiscard]] std::string_view tag_filter() const noexcept { return tag_filter_; }
+    [[nodiscard]] std::vector<tags::TagDef> row_tags(std::size_t row) const;
+    [[nodiscard]] std::vector<tags::TagDef> path_tags(const Path& path) const;
+
+    [[nodiscard]] bool show_folder_sizes() const noexcept { return show_folder_sizes_; }
+    void set_show_folder_sizes(bool on);
+    void toggle_folder_sizes();
+    [[nodiscard]] std::optional<std::uint64_t> folder_size(std::size_t row) const;
+    [[nodiscard]] std::optional<std::uint64_t> folder_size_for_path(const Path& dir) const;
+    [[nodiscard]] bool folder_sizes_busy() const noexcept;
+    [[nodiscard]] bool wait_folder_sizes(std::chrono::milliseconds timeout);
+
 private:
     enum class NavKind : std::uint8_t { Start, Push, Back, Forward, Up, Refresh, Relist };
     struct Pending {
@@ -569,6 +590,21 @@ private:
     std::size_t tree_cursor_ = kNoRow;
     Path tree_root_dir_;
     void rebuild_tree();
+
+    // ---- Phase 12 (v0.2.0: color tags & on-demand recursive folder sizes) ---------------------
+    [[nodiscard]] std::optional<std::unordered_set<std::string>> build_tag_allowed() const;
+    void schedule_folder_sizes();
+
+    const tags::TagStore* tag_store_ = nullptr;
+    std::uint64_t seen_tag_revision_ = 0;
+    std::string tag_filter_;
+    std::string list_rows_tag_;
+    std::uint64_t list_rows_tag_rev_ = 0;
+
+    bool show_folder_sizes_ = false;
+    std::uint64_t folder_size_gen_ = 0;
+    std::unique_ptr<FolderSizeWorker> folder_size_worker_;
+    std::unordered_map<std::string, std::uint64_t> folder_sizes_;
 };
 
 // The flattened view's state (UI thread). Defined here so both browser_model*.cpp see it.

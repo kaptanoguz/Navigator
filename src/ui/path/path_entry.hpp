@@ -30,6 +30,7 @@
 #include <string>
 #include <vector>
 
+#include <navigator/aliases.hpp>
 #include <navigator/fs.hpp>
 #include <navigator/path_input.hpp>
 #include <navigator/places.hpp>
@@ -54,7 +55,7 @@ struct GotoSource {
 
 struct PathItem {
     enum class Kind : std::uint8_t { Typed, Completion, Recent, Bookmark, Place };
-    enum class Section : std::uint8_t { Typed, Matches, Recents, Places };
+    enum class Section : std::uint8_t { Typed, Matches, Aliases, Recents, Places };
     Kind kind = Kind::Typed;
     Section section = Section::Typed;
     std::string label;  // UTF-8
@@ -64,6 +65,9 @@ struct PathItem {
     places::LocationStatus status = places::LocationStatus::Online;
     places::PlaceKind place = places::PlaceKind::Home;
     bool is_symlink = false;
+    bool is_alias = false;
+    bool is_command = false;
+    bool is_uri = false;
 };
 
 struct PathOutcome {
@@ -77,6 +81,12 @@ struct PathOutcome {
     std::string cursor_name;
     bool new_tab = false;
     bool case_corrected = false;
+    // Phase 12 (v0.2.0): non-path address-bar outcomes (additive so existing Kind switches build).
+    bool is_command = false;
+    bool is_uri = false;
+    std::vector<std::string> command_argv;
+    std::string uri;
+    Path working_dir;
 };
 
 // GoTo's "looks like a path" rule.
@@ -92,6 +102,10 @@ public:
     explicit PathEntry(PathEntryMode mode) : mode_(mode) {}
 
     void attach(PathWorker* worker) noexcept { worker_ = worker; }
+    void set_aliases(const aliases::AliasStore* aliases) noexcept { aliases_ = aliases; }
+    [[nodiscard]] const aliases::AliasStore* aliases() const noexcept { return aliases_; }
+    void set_commands_enabled(bool enabled) noexcept { commands_enabled_ = enabled; }
+    [[nodiscard]] bool commands_enabled() const noexcept { return commands_enabled_; }
     [[nodiscard]] PathEntryMode mode() const noexcept { return mode_; }
 
     // Opens with `text` (address bar: the folder path, all selected). `cwd` is the active
@@ -159,6 +173,8 @@ private:
 
     PathEntryMode mode_;
     PathWorker* worker_ = nullptr;
+    const aliases::AliasStore* aliases_ = nullptr;
+    bool commands_enabled_ = false;
     bool open_ = false;
     bool edited_ = false;
     TextEdit edit_{4096};
@@ -166,6 +182,7 @@ private:
     Path home_;
     std::vector<GotoSource> sources_;
     std::vector<path_input::Completion> completions_;
+    bool completions_are_aliases_ = false;
     std::vector<PathItem> items_;
     std::size_t highlight_ = 0;
     bool user_moved_ = false; // Up / Down / pointer moved the highlight since the last edit
@@ -176,6 +193,7 @@ private:
     std::string requested_key_; // wanted_key_ when the newest request was sent
     std::optional<double> debounce_at_;
     std::string pending_input_;
+    std::string pending_resolve_raw_;
     std::uint64_t completion_id_ = 0; // newest request sent
     std::uint64_t resolve_id_ = 0;    // pending Enter
     bool resolve_new_tab_ = false;

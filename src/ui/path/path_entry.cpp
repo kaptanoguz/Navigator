@@ -57,6 +57,79 @@ PathItem::Kind item_kind(GotoSource::Kind k) {
     return PathItem::Kind::Place;
 }
 
+std::string_view trimmed_view(std::string_view text) noexcept {
+    while (!text.empty() && (text.front() == ' ' || text.front() == '\t')) {
+        text.remove_prefix(1);
+    }
+    while (!text.empty() && (text.back() == ' ' || text.back() == '\t')) {
+        text.remove_suffix(1);
+    }
+    return text;
+}
+
+struct ExpandedAliasInput {
+    std::string alias_token; // e.g. "@proj"
+    Path alias_target;       // e.g. "/home/user/proj"
+    std::string expanded_input;
+};
+
+std::optional<ExpandedAliasInput> expand_alias_subpath(std::string_view text,
+                                                       const aliases::AliasStore* store) {
+    const std::string_view t = trimmed_view(text);
+    if (store == nullptr || !t.starts_with('@')) {
+        return std::nullopt;
+    }
+    const std::size_t slash = t.find('/');
+    if (slash == std::string_view::npos) {
+        return std::nullopt;
+    }
+    std::string token(t.substr(0, slash));
+    const std::optional<Path> target = store->lookup(std::string_view(token).substr(1));
+    if (!target.has_value()) {
+        return std::nullopt;
+    }
+    const std::string_view sub = t.substr(slash);
+    const std::string base = target->string();
+    std::string expanded = (base == "/") ? std::string(sub) : (base + std::string(sub));
+    return ExpandedAliasInput{std::move(token), *target, std::move(expanded)};
+}
+
+void rewrite_alias_completions(std::vector<path_input::Completion>& list,
+                               const ExpandedAliasInput& ai) {
+    const std::string base = ai.alias_target.string();
+    const std::string target_prefix = (base == "/") ? std::string("/") : (base + "/");
+    const std::string alias_prefix = ai.alias_token + "/";
+    for (path_input::Completion& c : list) {
+        if (c.text.starts_with(target_prefix)) {
+            c.text.replace(0, target_prefix.size(), alias_prefix);
+        }
+    }
+}
+
+bool is_external_uri(const aliases::ParsedAddressInput& parsed) noexcept {
+    if (parsed.kind != aliases::AddressInputKind::Uri) {
+        return false;
+    }
+    const std::string_view u = parsed.raw;
+    constexpr std::string_view kFile = "file://";
+    if (u.size() >= kFile.size()) {
+        bool file_scheme = true;
+        for (std::size_t i = 0; i < kFile.size(); ++i) {
+            const auto ch = static_cast<unsigned char>(u[i]);
+            const char lower = (ch >= 'A' && ch <= 'Z') ? static_cast<char>(ch + ('a' - 'A'))
+                                                        : static_cast<char>(ch);
+            if (lower != kFile[i]) {
+                file_scheme = false;
+                break;
+            }
+        }
+        if (file_scheme) {
+            return false; // file:// URIs are resolved locally by path_input::resolve_input()
+        }
+    }
+    return true;
+}
+
 } // namespace
 
 bool looks_like_path(std::string_view text) noexcept {
@@ -68,7 +141,8 @@ bool looks_like_path(std::string_view text) noexcept {
         return false;
     }
     const char c = text[i];
-    if (c == '/' || c == '~' || c == '$' || c == '%' || c == '.' || c == '\'' || c == '"') {
+    if (c == '/' || c == '~' || c == '$' || c == '%' || c == '.' || c == '@' || c == '\'' ||
+        c == '"') {
         return true;
     }
     return text.find('/') != std::string_view::npos;
@@ -117,9 +191,11 @@ void PathEntry::open(std::string_view text, bool select_all, const Path& cwd, co
     error_.clear();
     cache_ = Cache{};
     completions_.clear();
+    completions_are_aliases_ = false;
     debounce_at_.reset();
     completion_id_ = 0;
     resolve_id_ = 0;
+    pending_resolve_raw_.clear();
     outcome_.reset();
     changed(now_ms);
     edited_ = false;
@@ -132,10 +208,12 @@ void PathEntry::close() {
     edited_ = false;
     items_.clear();
     completions_.clear();
+    completions_are_aliases_ = false;
     sources_.clear();
     error_.clear();
     debounce_at_.reset();
     resolve_id_ = 0;
+    pending_resolve_raw_.clear();
     completion_id_ = 0;
     cache_ = Cache{};
 }
@@ -144,19 +222,69 @@ void PathEntry::changed(double now_ms) {
     edited_ = true;
     error_.clear();
     const std::string& text = edit_.text();
+    const std::string_view trimmed = trimmed_view(text);
     preview_.reset();
-    if (!text.empty()) {
-        if (Result<path_input::ExpandedPath> e = path_input::expand_user_path(text, ui_context());
+    completions_.clear();
+    completions_are_aliases_ = false;
+    debounce_at_.reset();
+
+    if (trimmed.starts_with('@') && trimmed.find('/') == std::string_view::npos) {
+        completion_id_ = 0;
+        if (aliases_ != nullptr) {
+            if (const auto exact = aliases_->resolve_alias_path(trimmed); exact.has_value()) {
+                path_input::ExpandedPath ep;
+                ep.path = *exact;
+                preview_ = std::move(ep);
+            }
+            for (const aliases::AliasCompletion& ac :
+                 aliases_->complete(trimmed, kMaxCompletions)) {
+                path_input::Completion c;
+                c.name = "@" + ac.name;
+                c.text = ac.text;
+                c.path = ac.target;
+                completions_.push_back(std::move(c));
+            }
+            completions_are_aliases_ = !completions_.empty();
+        }
+        rebuild();
+        user_moved_ = false;
+        highlight_ = default_highlight();
+        return;
+    }
+
+    const std::optional<ExpandedAliasInput> alias_in = expand_alias_subpath(text, aliases_);
+    if (trimmed.starts_with('@') && !alias_in.has_value()) {
+        completion_id_ = 0;
+        rebuild();
+        user_moved_ = false;
+        highlight_ = default_highlight();
+        return;
+    }
+
+    const aliases::AliasStore empty_aliases;
+    const aliases::AliasStore& store = aliases_ != nullptr ? *aliases_ : empty_aliases;
+    const aliases::ParsedAddressInput classified =
+        aliases::classify_address_input(text, store, commands_enabled_, false);
+    if (is_external_uri(classified)) {
+        completion_id_ = 0;
+        rebuild();
+        user_moved_ = false;
+        highlight_ = default_highlight();
+        return;
+    }
+
+    const std::string effective = alias_in.has_value() ? alias_in->expanded_input : text;
+    if (!effective.empty()) {
+        if (Result<path_input::ExpandedPath> e =
+                path_input::expand_user_path(effective, ui_context());
             e) {
             preview_ = std::move(*e);
         }
     }
-    completions_.clear();
-    debounce_at_.reset();
-    const bool want = mode_ == PathEntryMode::GoTo ? !text.empty() : true;
+    const bool want = mode_ == PathEntryMode::GoTo ? !effective.empty() : true;
     if (want) {
         if (Result<path_input::CompletionQuery> q =
-                path_input::parse_completion_input(text, ui_context());
+                path_input::parse_completion_input(effective, ui_context());
             q) {
             wanted_key_ = q->typed_dir;
             if (cache_.valid && cache_.key == q->typed_dir) {
@@ -165,11 +293,14 @@ void PathEntry::changed(double now_ms) {
                 path_input::CompletionOptions o;
                 o.max_results = kMaxCompletions;
                 completions_ = path_input::match_completions(query, cache_.entries, o);
+                if (alias_in.has_value()) {
+                    rewrite_alias_completions(completions_, *alias_in);
+                }
                 // Served from the cache: an in-flight request for another folder is now stale
                 // and must not replace these completions when it arrives (BUG-P4-1).
                 completion_id_ = 0;
             } else {
-                pending_input_ = text;
+                pending_input_ = effective;
                 debounce_at_ = now_ms + kDebounceMs;
             }
         }
@@ -231,15 +362,21 @@ void PathEntry::apply_completion(CompletionReply reply) {
     // Re-match with the current text (the user may have typed on meanwhile).
     const std::size_t keep = highlight_;
     completions_.clear();
+    completions_are_aliases_ = false;
+    const std::optional<ExpandedAliasInput> alias_in = expand_alias_subpath(edit_.text(), aliases_);
+    const std::string effective = alias_in.has_value() ? alias_in->expanded_input : edit_.text();
     if (Result<path_input::CompletionQuery> q =
-            path_input::parse_completion_input(edit_.text(), ui_context());
+            path_input::parse_completion_input(effective, ui_context());
         q && cache_.valid && q->typed_dir == cache_.key &&
-        (mode_ == PathEntryMode::AddressBar || !edit_.text().empty())) {
+        (mode_ == PathEntryMode::AddressBar || !effective.empty())) {
         path_input::CompletionQuery query = cache_.query;
         query.prefix = q->prefix;
         path_input::CompletionOptions o;
         o.max_results = kMaxCompletions;
         completions_ = path_input::match_completions(query, cache_.entries, o);
+        if (alias_in.has_value()) {
+            rewrite_alias_completions(completions_, *alias_in);
+        }
     }
     rebuild();
     if (user_moved_ && keep < items_.size()) {
@@ -259,6 +396,9 @@ std::size_t PathEntry::default_highlight() const {
     if (items_[0].kind != PathItem::Kind::Typed) {
         return 0;
     }
+    if (items_[0].is_uri || items_[0].is_command) {
+        return 0;
+    }
     std::size_t first = kNpos;
     for (std::size_t i = 0; i < items_.size(); ++i) {
         if (items_[i].kind == PathItem::Kind::Completion) {
@@ -266,11 +406,19 @@ std::size_t PathEntry::default_highlight() const {
             break;
         }
     }
-    if (first == kNpos || !cache_.valid) {
+    if (first == kNpos) {
         return 0;
     }
+    if (completions_are_aliases_) {
+        return preview_.has_value() ? 0 : first;
+    }
+    if (!cache_.valid) {
+        return 0;
+    }
+    const std::optional<ExpandedAliasInput> alias_in = expand_alias_subpath(edit_.text(), aliases_);
+    const std::string effective = alias_in.has_value() ? alias_in->expanded_input : edit_.text();
     const Result<path_input::CompletionQuery> q =
-        path_input::parse_completion_input(edit_.text(), ui_context());
+        path_input::parse_completion_input(effective, ui_context());
     if (!q || q->prefix.empty() || q->typed_dir != cache_.key) {
         return 0;
     }
@@ -300,6 +448,7 @@ void PathEntry::rebuild() {
             it.path = c.path;
             it.completion_text = c.text;
             it.is_symlink = c.is_symlink;
+            it.is_alias = completions_are_aliases_;
             items_.push_back(std::move(it));
         }
     };
@@ -324,6 +473,20 @@ void PathEntry::rebuild() {
         it.place = s.place;
         items_.push_back(std::move(it));
     };
+    const auto add_alias_item = [&](const aliases::FolderAlias& fa) {
+        if (seen.contains(fa.target)) {
+            return;
+        }
+        seen.insert(fa.target);
+        PathItem it;
+        it.kind = PathItem::Kind::Bookmark;
+        it.section = PathItem::Section::Aliases;
+        it.label = "@" + fa.name;
+        it.detail = display_path(fa.target, home_);
+        it.path = fa.target;
+        it.is_alias = true;
+        items_.push_back(std::move(it));
+    };
     const auto section_of = [](const GotoSource& s) {
         return s.kind == GotoSource::Kind::Recent ? PathItem::Section::Recents
                                                   : PathItem::Section::Places;
@@ -332,6 +495,11 @@ void PathEntry::rebuild() {
         for (const GotoSource& s : sources_) {
             if (s.kind == GotoSource::Kind::Recent) {
                 add_source(s, PathItem::Section::Recents);
+            }
+        }
+        if (aliases_ != nullptr) {
+            for (const aliases::FolderAlias& fa : aliases_->all()) {
+                add_alias_item(fa);
             }
         }
         for (const GotoSource& s : sources_) {
@@ -343,11 +511,21 @@ void PathEntry::rebuild() {
     }
     // The typed text itself (Enter resolves it).
     {
+        const aliases::AliasStore empty_aliases;
+        const aliases::AliasStore& store = aliases_ != nullptr ? *aliases_ : empty_aliases;
+        const aliases::ParsedAddressInput classified =
+            aliases::classify_address_input(text, store, commands_enabled_, false);
         PathItem typed;
         typed.kind = PathItem::Kind::Typed;
         typed.section = PathItem::Section::Typed;
         typed.label = text;
-        if (preview_) {
+        if (is_external_uri(classified)) {
+            typed.is_uri = true;
+            typed.detail = classified.raw;
+        } else if (classified.kind == aliases::AddressInputKind::Command && completions_.empty()) {
+            typed.is_command = true;
+            typed.detail = display_path(cwd_, home_);
+        } else if (preview_) {
             typed.path = preview_->path;
             typed.detail = fs::to_display_name(preview_->path.string());
         }
@@ -370,6 +548,14 @@ void PathEntry::rebuild() {
             (contains_folded(s.label, text) ||
              contains_folded(fs::to_display_name(s.path.string()), text))) {
             add_source(s, PathItem::Section::Recents);
+        }
+    }
+    if (aliases_ != nullptr) {
+        for (const aliases::FolderAlias& fa : aliases_->all()) {
+            if (contains_folded(fa.name, text) ||
+                contains_folded(fs::to_display_name(fa.target.string()), text)) {
+                add_alias_item(fa);
+            }
         }
     }
     for (const GotoSource& s : sources_) {
@@ -457,12 +643,34 @@ void PathEntry::submit(bool new_tab) {
         outcome_ = std::move(o);
         return;
     }
-    if (edit_.text().empty()) {
+    const std::string& raw = edit_.text();
+    const std::string_view trimmed = trimmed_view(raw);
+    if (trimmed.empty()) {
         return;
     }
+    const aliases::AliasStore empty_aliases;
+    const aliases::AliasStore& store = aliases_ != nullptr ? *aliases_ : empty_aliases;
+    const aliases::ParsedAddressInput parsed =
+        aliases::classify_address_input(raw, store, commands_enabled_, false);
+    if (is_external_uri(parsed)) {
+        PathOutcome o;
+        o.kind = PathOutcome::Kind::Navigate;
+        o.is_uri = true;
+        o.uri = parsed.raw;
+        o.new_tab = new_tab;
+        outcome_ = std::move(o);
+        return;
+    }
+    if (trimmed.starts_with('@') && !parsed.alias_expanded_path.has_value()) {
+        const std::size_t slash = trimmed.find('/');
+        const std::string token(trimmed.substr(0, slash));
+        error_ = substitute(tr("goto.unknown_alias"), "name", token);
+        return;
+    }
+    pending_resolve_raw_ = raw;
     ResolveRequest req;
     req.id = g_next_request++;
-    req.input = edit_.text();
+    req.input = parsed.alias_expanded_path.has_value() ? parsed.alias_expanded_path->string() : raw;
     req.context = worker_context();
     resolve_id_ = req.id;
     resolve_new_tab_ = new_tab;
@@ -478,6 +686,29 @@ void PathEntry::submit(bool new_tab) {
 
 void PathEntry::apply_resolve(ResolveReply reply, bool new_tab) {
     resolve_id_ = 0;
+    std::string raw;
+    if (pending_resolve_raw_.empty()) {
+        raw = edit_.text();
+    } else {
+        raw = std::move(pending_resolve_raw_);
+        pending_resolve_raw_.clear();
+    }
+    if (commands_enabled_ && !raw.empty() &&
+        (!reply.result || (!reply.result->exists() && reply.result->unresolved.empty()))) {
+        const aliases::AliasStore empty_aliases;
+        const aliases::AliasStore& store = aliases_ != nullptr ? *aliases_ : empty_aliases;
+        aliases::ParsedAddressInput cmd = aliases::classify_address_input(raw, store, true, false);
+        if (cmd.kind == aliases::AddressInputKind::Command && !cmd.command_argv.empty()) {
+            PathOutcome o;
+            o.kind = PathOutcome::Kind::Navigate;
+            o.is_command = true;
+            o.command_argv = std::move(cmd.command_argv);
+            o.working_dir = cwd_;
+            o.new_tab = new_tab;
+            outcome_ = std::move(o);
+            return;
+        }
+    }
     if (!reply.result) {
         error_ =
             reply.result.error().code == ErrorCode::InvalidArgument
