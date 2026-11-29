@@ -4,12 +4,16 @@
 # navigator/places.hpp and typed-path handling for navigator/path_input.hpp, and (Phase 5) the
 # recursive fs::Walker for navigator/walk.hpp (walk.cpp; entry_meta.cpp is the per-entry metadata
 # shared with list_directory). POSIX only; no SDL, GIO, UI or src/platform
-# dependency. nlohmann_json is a PRIVATE dependency (never visible in public headers).
+# dependency. v0.2.0 Wave 1 adds the pure engines for navigator/tags.hpp (tags.cpp),
+# navigator/shelf.hpp (shelf.cpp), navigator/disk_usage.hpp squarify/tree helpers (treemap.cpp),
+# navigator/organizer.hpp rules/planner (organizer.cpp) and navigator/aliases.hpp (aliases.cpp;
+# address classification in path_input.cpp). nlohmann_json is a PRIVATE dependency (never visible in public headers).
 #
 # case_fold_data.inc is generated offline by tools/gen_case_fold.py from the system
 # CaseFolding.txt (Ubuntu unicode-data); the build does not regenerate it.
 
 add_library(navigator_core STATIC
+    aliases.cpp
     appearance.cpp
     case_fold.cpp
     document_files.cpp
@@ -20,10 +24,14 @@ add_library(navigator_core STATIC
     layout_json.cpp
     listing.cpp
     names.cpp
+    organizer.cpp
     path_input.cpp
     places.cpp
     places_json.cpp
+    shelf.cpp
     sort.cpp
+    tags.cpp
+    treemap.cpp
     view_settings.cpp
     view_settings_json.cpp
     walk.cpp
