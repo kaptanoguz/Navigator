@@ -76,6 +76,7 @@
 #include <cmath>
 #include <cstdio>
 #include <cstdlib>
+#include <filesystem>
 #include <fstream>
 #include <functional>
 #include <map>
@@ -90,6 +91,7 @@
 #include <SDL3/SDL.h>
 #include <unistd.h>
 
+#include <navigator/aliases.hpp>
 #include <navigator/appearance.hpp>
 #include <navigator/archive.hpp>
 #include <navigator/batch_rename.hpp>
@@ -99,6 +101,7 @@
 #include <navigator/layout.hpp>
 #include <navigator/menu.hpp>
 #include <navigator/openwith.hpp>
+#include <navigator/ops.hpp>
 #include <navigator/palette.hpp>
 #include <navigator/path_input.hpp>
 #include <navigator/places.hpp>
@@ -106,6 +109,7 @@
 #include <navigator/plugins.hpp>
 #include <navigator/preview.hpp>
 #include <navigator/preview_service.hpp>
+#include <navigator/tags.hpp>
 #include <navigator/transfer.hpp>
 #include <navigator/trash.hpp>
 #include <navigator/ui.hpp>
@@ -144,6 +148,7 @@
 #include "search/filter_rules.hpp"
 #include "search/flatten_walk.hpp"
 #include "search/index_service.hpp"
+#include "shelf/shelf_view.hpp"
 #include "shell/debug_volumes.hpp"
 #include "shell/painter.hpp"
 #include "shell/ui_settings.hpp"
@@ -167,6 +172,19 @@
 
 namespace navigator {
 namespace {
+
+// v0.2.0 shelf "Compress Here": the first free "Shelf.zip", "Shelf (2).zip", ... in `folder`.
+Path free_shelf_archive(const Path& folder) {
+    Path candidate = folder / "Shelf.zip";
+    for (unsigned n = 2; n < 10000; ++n) {
+        std::error_code ec;
+        if (!std::filesystem::exists(candidate, ec) && !ec) {
+            break;
+        }
+        candidate = folder / ("Shelf (" + std::to_string(n) + ").zip");
+    }
+    return candidate;
+}
 
 constexpr const char* kRenderDriverPreference = "gpu,vulkan,opengl,software";
 constexpr int kMinWindowWidth = 720; // logical px
@@ -397,6 +415,16 @@ struct App::Impl {
     appearance::AppearanceSettings appearance_settings;
     std::vector<appearance::ThemeScheme> custom_themes;
     bool appearance_dirty = false;
+    // v0.2.0: color tags (tags.json) and @alias definitions (aliases.json), loaded at startup and
+    // written back by flush_phase8_files() when they change.
+    tags::TagStore tag_store;
+    bool tags_dirty = false;
+    // v0.2.0 staging shelf: model, view, and whether its strip is shown.
+    shelf::Shelf shelf_items;
+    ui::ShelfView shelf_view;
+    bool shelf_visible = false;
+    aliases::AliasStore alias_store;
+    bool aliases_dirty = false;
     ui::Palette previous_palette = ui::palette(Theme::Dark);
     ui::BatchRenameOverlay batch_rename_overlay;
     [[nodiscard]] ui::Palette resolve_palette(const std::string& theme_id,
@@ -636,6 +664,12 @@ Result<void> App::Impl::init(const AppConfig& config) {
         }
         if (auto vs = view::load_view_settings(view::view_settings_file(config_root)); vs) {
             view_settings = std::move(*vs);
+        }
+        if (auto ts = tags::load_tags(tags::tags_file(config_root)); ts) {
+            tag_store = std::move(*ts);
+        }
+        if (auto al = aliases::load_aliases(aliases::aliases_file(config_root)); al) {
+            alias_store = std::move(*al);
         }
         custom_themes = appearance::list_custom_themes(appearance::themes_dir(config_root));
         if (auto ap = appearance::load_appearance_settings(appearance::settings_file(config_root));
@@ -1101,6 +1135,14 @@ void App::Impl::flush_phase8_files() {
         appearance_dirty = false;
         (void)appearance::save_appearance_settings(appearance::settings_file(config_root),
                                                    appearance_settings);
+    }
+    if (tags_dirty) {
+        tags_dirty = false;
+        (void)tags::save_tags(tags::tags_file(config_root), tag_store);
+    }
+    if (aliases_dirty) {
+        aliases_dirty = false;
+        (void)aliases::save_aliases(aliases::aliases_file(config_root), alias_store);
     }
 }
 
@@ -2685,6 +2727,65 @@ void App::Impl::execute(const Command& command) {
         persist_view_change(m);
         return;
     }
+    case CommandId::ShelfCopyHere:
+    case CommandId::ShelfMoveHere: {
+        if (shelf_items.empty() || !file_ops) {
+            break;
+        }
+        std::vector<Path> items;
+        for (const shelf::ShelfItem& item : shelf_items.items()) {
+            items.push_back(item.path);
+        }
+        const bool move = command.id == CommandId::ShelfMoveHere;
+        file_ops->transfer(std::move(items), workspace->active_model().current_dir(),
+                           move ? transfer::DropAction::Move : transfer::DropAction::Copy);
+        if (move) {
+            // The moved items leave the shelf; the operation itself is undoable from the ops view.
+            shelf_items.clear();
+            shelf_visible = false;
+        }
+        break;
+    }
+    case CommandId::ShelfCompressHere: {
+        ops::IOperationQueue* q = file_ops ? file_ops->queue() : nullptr;
+        if (shelf_items.empty() || q == nullptr) {
+            break;
+        }
+        std::vector<Path> items;
+        for (const shelf::ShelfItem& item : shelf_items.items()) {
+            items.push_back(item.path);
+        }
+        const Path folder = workspace->active_model().current_dir();
+        const Path dest = free_shelf_archive(folder);
+        auto started = q->submit_custom(
+            ops::OpKind::Copy, items, folder,
+            [items, dest, folder](const ops::EngineOptions&, const ops::ConflictResolver&,
+                                  const ops::ProgressSink&,
+                                  const std::stop_token& st) -> Result<ops::OpResult> {
+                auto made = archive::create_archive(items, dest, {}, nullptr, st);
+                if (!made) {
+                    return Unexpected<Error>(made.error());
+                }
+                ops::OpResult r;
+                r.kind = ops::OpKind::Copy;
+                ops::ItemOutcome o;
+                o.source = items.front();
+                o.destination = *made;
+                o.status = ops::ItemStatus::Done;
+                r.items.push_back(o);
+                r.done = 1;
+                r.touched_folders.push_back(folder);
+                return r;
+            });
+        if (!started) {
+            toast(started.error().message, true);
+        }
+        break;
+    }
+    case CommandId::ShelfClear:
+        shelf_items.clear();
+        shelf_visible = false;
+        break;
     case CommandId::ToggleCommandBar:
         appearance_settings.show_command_bar = !appearance_settings.show_command_bar;
         appearance_dirty = true;
@@ -3963,6 +4064,32 @@ void App::Impl::apply_intents() {
                 m->sort_by(in.sort_key);
             }
             break;
+        case Kind::ShelfAddPaths: {
+            // Shelf intents carry no tab: they act on the active pane (flattened views skipped).
+            ui::BrowserModel& act = workspace->active_model();
+            if (act.flatten_root().empty()) {
+                std::vector<Path> picked;
+                for (std::size_t row = 0; row < act.row_count(); ++row) {
+                    if (act.is_selected(row)) {
+                        picked.push_back(act.current_dir() / act.row_entry(row).name);
+                    }
+                }
+                if (picked.empty()) {
+                    if (const fs::DirEntry* cur = act.cursor_entry(); cur != nullptr) {
+                        picked.push_back(act.current_dir() / cur->name);
+                    }
+                }
+                (void)shelf_items.add_paths(picked);
+                shelf_visible = !shelf_items.empty();
+            }
+            break;
+        }
+        case Kind::ShelfRemoveAt:
+            if (in.index != static_cast<std::size_t>(-1)) {
+                (void)shelf_items.remove_at(in.index);
+            }
+            shelf_visible = !shelf_items.empty();
+            break;
         case Kind::NavigateTo:
             if (m != nullptr) {
                 trash_tabs.erase(in.tab);
@@ -4620,6 +4747,16 @@ void App::Impl::draw_frame(double t_ms, double dt_ms) {
                                           static_cast<double>(h) / scale);
         frame.content = dock.list;
     }
+    // v0.2.0 staging shelf: a strip along the bottom of the pane area while it is shown.
+    ui::RectF shelf_rect{};
+    if (shelf_visible) {
+        const float sh = shelf_view.preferred_height(painter, shelf_view.expanded());
+        if (sh > 0.0F && sh < frame.content.h) {
+            shelf_rect = ui::RectF{frame.content.x, frame.content.y + frame.content.h - sh,
+                                   frame.content.w, sh};
+            frame.content.h -= sh;
+        }
+    }
     // The theme switch lives in the full sidebar's top bar; icon-only leaves it in the strip.
     frame.sidebar_visible = sidebar_shown && !sidebar_icon_only;
     const bool popup = view.popup_open() || overlay_open;
@@ -4756,6 +4893,21 @@ void App::Impl::draw_frame(double t_ms, double dt_ms) {
     frame.ops_hit = [this](float x, float y) { return ops_view.hit(x, y); };
     view.update(frame);
     view.draw(frame);
+    if (shelf_rect.h > 0.0F) {
+        const ui::ShelfFrame shelf_frame{
+            .painter = painter,
+            .palette = pal,
+            .pointer = popup ? masked : pointer,
+            .queue = queue,
+            .intents = intents,
+            .bounds = shelf_rect,
+            .items = shelf_items.items(),
+            .visible = true,
+            .enabled = !popup,
+            .expanded = shelf_view.expanded(),
+        };
+        shelf_view.draw(shelf_frame);
+    }
     // Phase 8 overlays (drawn above workspace and ops overlays).
     const ui::RectF full_viewport{0.0F, 0.0F, static_cast<float>(w), static_cast<float>(h)};
     if (context_menu.is_open()) {
