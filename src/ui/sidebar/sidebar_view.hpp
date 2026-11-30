@@ -104,8 +104,8 @@ private:
     void draw_top(const SidebarFrame& f, const RectF& top);
     void draw_header(const SidebarFrame& f, const SidebarRow& row, std::size_t index,
                      const RectF& r, bool hover);
-    void draw_item(const SidebarFrame& f, const SidebarRow& row, std::size_t index, const RectF& r,
-                   bool hover);
+    [[nodiscard]] bool draw_item(const SidebarFrame& f, const SidebarRow& row, std::size_t index,
+                                 const RectF& r, bool hover);
     void draw_empty(const SidebarFrame& f, const SidebarRow& row, const RectF& r);
     void draw_icon_row(const SidebarFrame& f, const SidebarRow& row, std::size_t index,
                        const RectF& r, bool hover);
@@ -114,6 +114,8 @@ private:
 
     float scroll_ = 0.0F; // px
     float content_h_ = 0.0F;
+    bool scroll_dragging_ = false;
+    float scroll_drag_offset_ = 0.0F;
     std::vector<Placed> placed_;
     std::optional<std::size_t> pressed_row_;
     WidgetId active_ = WidgetId::None;

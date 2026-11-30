@@ -95,7 +95,7 @@ void SidebarView::begin_rename(places::BookmarkId id, std::string_view current) 
 }
 
 bool SidebarView::animating() const noexcept {
-    return resizing_ || (drag_row_.has_value() && drag_moved_);
+    return resizing_ || scroll_dragging_ || (drag_row_.has_value() && drag_moved_);
 }
 
 std::optional<RectF> SidebarView::row_rect(std::size_t row) const {
@@ -330,7 +330,7 @@ void SidebarView::draw_empty(const SidebarFrame& f, const SidebarRow& row, const
     }
 }
 
-void SidebarView::draw_item(const SidebarFrame& f, const SidebarRow& row, std::size_t index,
+bool SidebarView::draw_item(const SidebarFrame& f, const SidebarRow& row, std::size_t index,
                             const RectF& rr, bool hover) {
     const Painter& p = f.painter;
     Renderer& r = p.renderer();
@@ -406,6 +406,7 @@ void SidebarView::draw_item(const SidebarFrame& f, const SidebarRow& row, std::s
                pal.text_muted);
         right -= ct.width() + std::round(p.px(8.0F));
     }
+    bool elided = false;
     if (rename_ && row.kind == SidebarRowKind::Bookmark && rename_->id == row.bookmark) {
         const RectF box =
             snap(RectF{tx - p.px(5.0F), rr.y + p.px(3.0F),
@@ -420,9 +421,11 @@ void SidebarView::draw_item(const SidebarFrame& f, const SidebarRow& row, std::s
                               RectF{tx, box.y, box.right() - p.px(6.0F) - tx, box.h},
                               tr("sidebar.rename_placeholder"), rename_->scroll, st);
     } else {
-        const ShapedText label = fitter_.fit(p, type::row, row.label, right - tx, Elide::Middle);
+        const TextFitter::Fitted fitted =
+            fitter_.fit_text(p, type::row, row.label, std::max(right - tx, 0.0F), Elide::End);
+        elided = !fitted.shown.empty();
         const Color ink = dim ? pal.text_muted : pal.text_primary;
-        p.draw(label, tx, std::round(line_mid + (0.5F * label.cap_height())), ink);
+        p.draw(fitted.shaped, tx, std::round(line_mid + (0.5F * fitted.shaped.cap_height())), ink);
     }
 
     if (usage) {
@@ -438,6 +441,7 @@ void SidebarView::draw_item(const SidebarFrame& f, const SidebarRow& row, std::s
             r.fill_rounded_rect(RectF{track.x, track.y, w, track.h}, 0.5F * bar_h, fill);
         }
     }
+    return elided;
 }
 
 void SidebarView::draw_icon_row(const SidebarFrame& f, const SidebarRow& row, std::size_t index,
@@ -578,9 +582,11 @@ void SidebarView::draw(const SidebarFrame& f) {
     handle_resize(f);
 
     const float pad_x = std::round(p.px(f.icon_only ? 8.0F : kInsetX));
+    const float bottom_pad = std::round(p.px(8.0F));
     const RectF list{f.rect.x, top.bottom() + std::round(p.px(4.0F)), f.rect.w - hair,
-                     std::max(f.rect.bottom() - top.bottom() - p.px(4.0F), 0.0F)};
+                     std::max(f.rect.bottom() - bottom_pad - top.bottom() - p.px(4.0F), 0.0F)};
     const bool over_list = !f.popup_open && ptr.inside && contains(list, ptr.x, ptr.y);
+    const bool wheel_in_sidebar = !f.popup_open && contains(f.rect, ptr.x, ptr.y);
 
     // Layout pass (dp heights -> px), then scroll.
     struct Slot {
@@ -624,10 +630,34 @@ void SidebarView::draw(const SidebarFrame& f) {
         slots.push_back(Slot{i, y, h});
         y += h;
     }
-    content_h_ = y + std::round(p.px(8.0F));
+    content_h_ = y + std::round(p.px(12.0F));
     const float max_scroll = std::max(content_h_ - list.h, 0.0F);
-    if (over_list && ptr.wheel_y != 0.0F) {
+    if (wheel_in_sidebar && ptr.wheel_y != 0.0F) {
         scroll_ -= ptr.wheel_y * p.px(48.0F);
+    }
+    const RectF scroll_hit{list.right() - p.px(12.0F), list.y, p.px(12.0F), list.h};
+    const bool over_scrollbar =
+        max_scroll > 0.5F && !f.popup_open && contains(scroll_hit, ptr.x, ptr.y) && !resize_hot_;
+    if (over_scrollbar && ptr.pressed && active_ == WidgetId::None) {
+        const float track_h = std::max(list.h - p.px(8.0F), 1.0F);
+        const float th = std::max(p.px(24.0F), track_h * (list.h / content_h_));
+        const float travel = std::max(track_h - th, 1.0F);
+        const float ty = list.y + p.px(4.0F) + (travel * (scroll_ / max_scroll));
+        active_ = WidgetId::Scrollbar;
+        scroll_dragging_ = true;
+        scroll_drag_offset_ = (ptr.y >= ty && ptr.y < ty + th) ? (ptr.y - ty) : (0.5F * th);
+    }
+    if (scroll_dragging_) {
+        if (!ptr.down || max_scroll <= 0.5F) {
+            scroll_dragging_ = false;
+        } else {
+            const float track_h = std::max(list.h - p.px(8.0F), 1.0F);
+            const float th = std::max(p.px(24.0F), track_h * (list.h / content_h_));
+            const float travel = std::max(track_h - th, 1.0F);
+            const float t = std::clamp(
+                (ptr.y - scroll_drag_offset_ - (list.y + p.px(4.0F))) / travel, 0.0F, 1.0F);
+            scroll_ = t * max_scroll;
+        }
     }
     if (reveal_ != kNpos) {
         for (const Slot& s : slots) {
@@ -652,7 +682,7 @@ void SidebarView::draw(const SidebarFrame& f) {
             continue;
         }
         const RectF rr = snap(RectF{list.x + pad_x, base + s.y, list.w - (2.0F * pad_x), s.h});
-        if (contains(rr, ptr.x, ptr.y) && over_list) {
+        if (contains(rr, ptr.x, ptr.y) && over_list && !over_scrollbar && !scroll_dragging_) {
             hovered = s.row;
         }
     }
@@ -660,7 +690,8 @@ void SidebarView::draw(const SidebarFrame& f) {
         hovered = hover_override_;
     }
     // Presses.
-    const bool can_press = active_ == WidgetId::None && !resize_hot_ && !resizing_;
+    const bool can_press =
+        active_ == WidgetId::None && !resize_hot_ && !resizing_ && !scroll_dragging_;
     if (hovered && over_list && can_press && !f.dragged_tab.valid()) {
         const std::size_t i = *hovered;
         const SidebarRow& row = rows[i];
@@ -799,9 +830,10 @@ void SidebarView::draw(const SidebarFrame& f) {
         } else if (row.kind == SidebarRowKind::Empty) {
             draw_empty(f, row, rr);
         } else {
-            draw_item(f, row, s.row, rr, hover);
-            // Free space and the full share name live in a tooltip (O5), not in the row.
-            if (hover && (row.usage || row.network) && hover_override_ == kNpos) {
+            const bool elided = draw_item(f, row, s.row, rr, hover);
+            // Full label (when elided / volume) and free space live in a tooltip on hover.
+            if (hover &&
+                (elided || row.kind == SidebarRowKind::Volume || row.usage || row.network)) {
                 tooltip_row_ = s.row;
                 tooltip_anchor_ = rr;
             }
@@ -853,24 +885,17 @@ void SidebarView::draw(const SidebarFrame& f) {
     }
     r.set_clip(std::nullopt);
 
-    // Scroll affordance (design review O3): a shadow under the top bar once scrolled, a fade
-    // into the background where more rows wait below, and a thin overlay scrollbar on hover.
-    if (scroll_ > 0.5F) {
-        r.fill_rect_vgradient(RectF{list.x, list.y, list.w, std::round(p.px(8.0F))},
-                              faded(pal.shadow, 0.6F), pal.shadow.with_alpha(0.0F));
-    }
-    if (scroll_ < max_scroll - 0.5F) {
-        const float fh = std::round(p.px(28.0F));
-        r.fill_rect_vgradient(RectF{list.x, list.bottom() - fh, list.w, fh},
-                              pal.background.with_alpha(0.0F), pal.background);
-    }
-    if (max_scroll > 0.5F && (over_list || hover_override_ != kNpos)) {
-        const float tw = std::max(2.0F, std::round(p.px(metrics::scrollbar_width)));
-        const float track_h = list.h - p.px(8.0F);
+    // Scrollbar: always shown quietly when content overflows so bottom tags are clearly reachable,
+    // and interactive via mouse drag (no bottom fade gradient that washes out the last row).
+    if (max_scroll > 0.5F) {
+        const bool hot = scroll_dragging_ || over_scrollbar;
+        const float tw = std::max(2.0F, std::round(p.px(hot ? metrics::scrollbar_width_hover
+                                                            : metrics::scrollbar_width)));
+        const float track_h = std::max(list.h - p.px(8.0F), 1.0F);
         const float th = std::max(p.px(24.0F), track_h * (list.h / content_h_));
         const float ty = list.y + p.px(4.0F) + ((track_h - th) * (scroll_ / max_scroll));
-        r.fill_rounded_rect(snap(RectF{list.right() - tw - p.px(3.0F), ty, tw, th}), 0.5F * tw,
-                            pal.scrollbar);
+        r.fill_rounded_rect(snap(RectF{list.right() - tw - p.px(2.0F), ty, tw, th}), 0.5F * tw,
+                            hot ? pal.scrollbar_hover : pal.scrollbar);
     }
 
     // Bookmark drag finished.
@@ -896,6 +921,7 @@ void SidebarView::draw(const SidebarFrame& f) {
     if (ptr.released || (!ptr.down && active_ != WidgetId::None)) {
         active_ = WidgetId::None;
         pressed_row_.reset();
+        scroll_dragging_ = false;
     }
     if (ptr.middle_released) {
         middle_row_.reset();
@@ -906,9 +932,7 @@ void SidebarView::draw_overlay(const SidebarFrame& f) {
     if (!tooltip_row_ || f.popup_open || dragging()) {
         return;
     }
-    // Full mode: only storage details (free space, the share's source). Icon-only: labels.
-    if (!f.icon_only && (*tooltip_row_ >= f.rows.size() ||
-                         (!f.rows[*tooltip_row_].usage && !f.rows[*tooltip_row_].network))) {
+    if (!f.icon_only && *tooltip_row_ != kNpos - 1 && *tooltip_row_ >= f.rows.size()) {
         return;
     }
     const Painter& p = f.painter;
@@ -934,8 +958,11 @@ void SidebarView::draw_overlay(const SidebarFrame& f) {
                     substitute(tr("sidebar.free_of"), "free", format_size(row.available_bytes)),
                     "total", format_size(row.total_bytes));
             }
-            if (!f.icon_only && row.network && !row.source.empty()) {
-                text = row.source; // the full share ("nas.local:/export/media")
+            if (!f.icon_only && row.network && !row.source.empty() && row.source != row.label) {
+                if (!detail.empty()) {
+                    detail += "  \xC2\xB7  ";
+                }
+                detail += row.source;
             }
         }
     }
@@ -948,7 +975,9 @@ void SidebarView::draw_overlay(const SidebarFrame& f) {
     const float w =
         std::round(t.width() + (detail.empty() ? 0.0F : d.width() + p.px(10.0F)) + p.px(20.0F));
     const float x = std::round(f.rect.right() + p.px(6.0F));
-    const float y = std::round(tooltip_anchor_.center_y() - (0.5F * h));
+    const float min_y = f.rect.y + p.px(6.0F);
+    const float max_y = std::max(min_y, f.rect.bottom() - h - p.px(6.0F));
+    const float y = std::round(std::clamp(tooltip_anchor_.center_y() - (0.5F * h), min_y, max_y));
     const RectF box = snap(RectF{x, y, w, h});
     const float rad = std::round(p.px(radius::md - 1.0F));
     r.drop_shadow(box, rad, p.px(12.0F), p.px(3.0F), pal.shadow);

@@ -54,17 +54,30 @@ BrowserView::Layout BrowserView::compute_layout(const BrowserFrame& f) const {
         y = l.notice.bottom() + margin;
     }
     const float status_h = std::round(p.px(dm.status_bar_height));
+    const float status_gap = std::round(p.px(6.0F));
     l.status = RectF{b.x, b.bottom() - status_h, w, status_h};
-    l.panel =
-        RectF{b.x + margin, y, std::max(w - (2.0F * margin), 0.0F), std::max(l.status.y - y, 0.0F)};
-    const bool has_header = f.model.view_mode() == view::ViewMode::Details ||
-                            f.model.view_mode() == view::ViewMode::Tree;
+    l.panel = RectF{b.x + margin, y, std::max(w - (2.0F * margin), 0.0F),
+                    std::max(l.status.y - status_gap - y, 0.0F)};
+    const view::ViewMode mode = f.model.view_mode();
+    const bool has_header = mode == view::ViewMode::Details || mode == view::ViewMode::Tree;
     l.header = RectF{l.panel.x, l.panel.y, l.panel.w,
                      has_header ? std::round(p.px(dm.header_height)) : 0.0F};
     l.body = RectF{l.panel.x, l.header.bottom(), l.panel.w,
                    std::max(l.panel.bottom() - l.header.bottom(), 0.0F)};
     l.pad = std::round(p.px(kListPad));
     l.row_h = std::round(p.px(dm.row_height));
+    const float hair = std::max(1.0F, std::round(p.px(1.0F)));
+    const float bottom_pad = std::max(l.pad, std::round(p.px(6.0F)));
+    const float avail_h = std::max(l.body.h - l.pad - bottom_pad, 0.0F);
+    const bool row_quantized =
+        (mode == view::ViewMode::Details &&
+         (f.model.group_by() == view::GroupBy::None || f.model.flattened())) ||
+        mode == view::ViewMode::Tree || mode == view::ViewMode::Columns;
+    const float clip_h = (row_quantized && l.row_h > 0.0F && avail_h >= l.row_h)
+                             ? (std::floor(avail_h / l.row_h) * l.row_h)
+                             : avail_h;
+    l.rows_clip =
+        RectF{l.body.x + hair, l.body.y + l.pad, std::max(l.body.w - (2.0F * hair), 0.0F), clip_h};
 
     const float inset = p.px(metrics::row_inset);
     const float left = std::round(l.panel.x + inset + p.px(kTextPad));
@@ -162,8 +175,11 @@ bool BrowserView::animating() const noexcept {
 }
 
 std::size_t BrowserView::row_at(float y, const Layout& l, const BrowserFrame& f) const {
-    const float content_y = y - l.body.y + scroll_px(f) - l.pad;
-    if (content_y < 0.0F || l.row_h <= 0.0F) {
+    if (y < l.rows_clip.y || y >= l.rows_clip.bottom() || l.row_h <= 0.0F) {
+        return kNoRow;
+    }
+    const float content_y = y - l.rows_clip.y + scroll_px(f);
+    if (content_y < 0.0F) {
         return kNoRow;
     }
     const auto row = static_cast<std::size_t>(content_y / l.row_h);
@@ -176,12 +192,12 @@ void BrowserView::ensure_visible(std::size_t row, const Layout& l, const Browser
     }
     const float scale = f.painter.scale();
     const float row_dp = l.row_h / scale;
-    const float top = (l.pad / scale) + (static_cast<float>(row) * row_dp);
-    const float view = l.body.h / scale;
+    const float top = static_cast<float>(row) * row_dp;
+    const float view = std::max(l.rows_clip.h, l.row_h) / scale;
     if (top < target_) {
-        target_ = top - (l.pad / scale);
+        target_ = top;
     } else if (top + row_dp > target_ + view) {
-        target_ = top + row_dp + (l.pad / scale) - view;
+        target_ = top + row_dp - view;
     }
     target_ = std::clamp(target_, 0.0F, max_scroll_);
 }
@@ -195,9 +211,11 @@ void BrowserView::update(const BrowserFrame& f) {
         ensure_grouped_cache(f);
     }
     const float content_dp = compute_mode_content_dp(f, l);
-    max_scroll_ = std::max(0.0F, content_dp - (l.body.h / scale));
-    page_rows_ =
-        l.row_h > 0.0F ? std::max<std::size_t>(1, static_cast<std::size_t>(l.body.h / l.row_h)) : 1;
+    const float view_extent_dp = (l.rows_clip.h + (2.0F * l.pad)) / scale;
+    max_scroll_ = std::max(0.0F, content_dp - view_extent_dp);
+    page_rows_ = l.row_h > 0.0F
+                     ? std::max<std::size_t>(1, static_cast<std::size_t>(l.rows_clip.h / l.row_h))
+                     : 1;
 
     // Horizontal scroll extent for List/Columns mode.
     if (m.view_mode() == view::ViewMode::List && l.row_h > 0.0F) {
@@ -366,9 +384,10 @@ void BrowserView::draw(const BrowserFrame& f) {
     if (mode == view::ViewMode::Details && !grouped_details) {
         handle_list_pointer(f, l);
     }
-    // Rows scroll under the header and stop one list pad above the card's bottom edge.
-    r.set_clip(RectF{l.body.x + hair, l.body.y, l.body.w - (2.0F * hair),
-                     std::max(l.body.h - l.pad, 0.0F)});
+    // Rows scroll under the header and stop cleanly inside `l.rows_clip` above the bottom edge.
+    const RectF empty_clip{l.body.x + hair, l.body.y, std::max(l.body.w - (2.0F * hair), 0.0F),
+                           std::max(l.body.h - l.pad, 0.0F)};
+    r.set_clip(f.model.row_count() == 0 ? empty_clip : l.rows_clip);
     if (f.model.row_count() == 0) {
         if ((mode != view::ViewMode::Details || grouped_details) && f.pointer.right_pressed &&
             active_ == WidgetId::None && contains(l.body, f.pointer.x, f.pointer.y)) {
@@ -792,15 +811,15 @@ void BrowserView::draw_rows(const BrowserFrame& f, const Layout& l) {
         return;
     }
 
-    // Visible window only.
-    const float top = sp - l.pad;
-    const std::size_t first = top <= 0.0F ? 0 : static_cast<std::size_t>(top / l.row_h);
-    const std::size_t last = std::min(n - 1, static_cast<std::size_t>((top + l.body.h) / l.row_h));
-    if (first > last || first >= n) {
+    // Visible window only (`l.rows_clip.y == l.body.y + l.pad`).
+    const std::size_t first = sp <= 0.0F ? 0 : static_cast<std::size_t>(sp / l.row_h);
+    const float end_px = std::max(sp + l.rows_clip.h - 0.5F, 0.0F);
+    const std::size_t last = std::min(n - 1, static_cast<std::size_t>(end_px / l.row_h));
+    if (first > last || first >= n || l.rows_clip.h <= 0.0F) {
         return;
     }
     const auto row_y = [&](std::size_t i) {
-        return l.body.y + l.pad + (static_cast<float>(i) * l.row_h) - sp;
+        return l.rows_clip.y + (static_cast<float>(i) * l.row_h) - sp;
     };
     const float inset = std::round(p.px(metrics::row_inset));
     const float rx = l.panel.x + inset;
@@ -811,17 +830,18 @@ void BrowserView::draw_rows(const BrowserFrame& f, const Layout& l) {
     std::size_t hover = hover_override_;
     const PointerInput& ptr = f.pointer;
     if (hover == kNoRow && ptr.inside && (active_ == WidgetId::None || active_ == WidgetId::Rows) &&
-        contains(l.body, ptr.x, ptr.y) && ptr.x < l.body.right() - p.px(14.0F)) {
+        contains(l.rows_clip, ptr.x, ptr.y) && ptr.x < l.body.right() - p.px(14.0F)) {
         hover = row_at(ptr.y, l, f);
     }
 
     // 1. Alternating stripes and hover.
+    const std::size_t cursor = m.cursor();
     for (std::size_t i = first; i <= last; ++i) {
         const RectF row = snap(RectF{rx, row_y(i), rw, l.row_h});
         if (f.alternating_rows && i % 2 == 1) {
             r.fill_rounded_rect(row, rad, pal.row_alt);
         }
-        if (i == hover && !m.is_selected(i)) {
+        if (i == hover && !m.is_selected(i) && i != cursor) {
             r.fill_rounded_rect(row, rad, pal.row_hover);
         }
     }
@@ -830,6 +850,7 @@ void BrowserView::draw_rows(const BrowserFrame& f, const Layout& l) {
     //    continue past the viewport do not double-blend.
     const Color sel = over(pal.surface, f.focused ? pal.selection : pal.selection_inactive);
     const Color marker = f.focused ? pal.selection_marker : pal.text_muted;
+    const float hair = std::max(1.0F, std::round(p.px(1.0F)));
     for (std::size_t i = first; i <= last; ++i) {
         if (!m.is_selected(i) || (i > first && m.is_selected(i - 1))) {
             continue;
@@ -844,6 +865,8 @@ void BrowserView::draw_rows(const BrowserFrame& f, const Layout& l) {
         const float y1 = row_y(j) + l.row_h;
         const RectF run = snap(RectF{rx, y0, rw, y1 - y0});
         r.fill_rounded_rect(run, rad, sel);
+        r.stroke_rounded_rect(run, rad, hair,
+                              (f.focused ? pal.accent : pal.border).with_alpha(0.30F));
         const float mw = std::max(2.0F, std::round(p.px(3.0F)));
         const float my = p.px(6.0F);
         r.fill_rounded_rect(snap(RectF{rx + p.px(3.0F), run.y + my, mw, run.h - (2.0F * my)}),
@@ -851,14 +874,25 @@ void BrowserView::draw_rows(const BrowserFrame& f, const Layout& l) {
         i = j;
     }
 
-    // 3. Cursor ring.
-    const std::size_t cursor = m.cursor();
-    if (cursor != kNoRow && cursor >= first && cursor <= last && f.focused) {
+    // 3. Cursor row: legible soft background fill + subtle ring even when no explicit selection
+    //    set is active yet, so the active row never blends into zebra stripes.
+    if (cursor != kNoRow && cursor >= first && cursor <= last) {
         const RectF row = snap(RectF{rx, row_y(cursor), rw, l.row_h});
-        const float t = std::max(1.0F, std::round(p.px(1.0F)));
-        const Color ring =
-            m.is_selected(cursor) ? pal.focus_ring.with_alpha(0.55F) : pal.focus_ring;
-        r.stroke_rounded_rect(row, rad, t, ring);
+        if (!m.is_selected(cursor)) {
+            const Color cur_fill =
+                over(pal.surface, f.focused ? pal.selection.with_alpha(pal.selection.a * 0.80F)
+                                            : pal.selection_inactive);
+            r.fill_rounded_rect(row, rad, cur_fill);
+            const float mw = std::max(2.0F, std::round(p.px(2.5F)));
+            const float my = p.px(6.0F);
+            r.fill_rounded_rect(snap(RectF{rx + p.px(3.0F), row.y + my, mw, row.h - (2.0F * my)}),
+                                0.5F * mw, marker);
+        }
+        if (f.focused) {
+            const Color ring = m.is_selected(cursor) ? pal.focus_ring.with_alpha(0.55F)
+                                                     : pal.focus_ring.with_alpha(0.65F);
+            r.stroke_rounded_rect(row, rad, hair, ring);
+        }
     }
 
     // 4. Content: glyph, name, size, type, date.
@@ -1047,6 +1081,11 @@ void BrowserView::draw_rows(const BrowserFrame& f, const Layout& l) {
             } else if (dir && m.show_folder_sizes() && m.folder_sizes_busy()) {
                 const ShapedText pending = p.shape(type::row_numeric, "\xE2\x80\xA6");
                 p.draw(pending, l.size_r - pending.width(), baseline, pal.text_muted);
+            } else if (dir) {
+                const ShapedText dash = p.shape(type::row_numeric, "\xE2\x80\x94");
+                const float unit_x = l.size_r - unit_slot;
+                p.draw(dash, std::round(unit_x - unit_gap - dash.width()), baseline,
+                       pal.text_muted);
             }
         }
         if (l.show_type) {

@@ -54,11 +54,19 @@ public:
     // Draws the bar inside `f.bounds` and enqueues commands / intents on click.
     void draw(const CommandBarFrame& f);
 
+    // Draws the overflow ("…") dropdown menu above panes/inspector when open.
+    void draw_overlay(const CommandBarFrame& f, RectF viewport);
+
     [[nodiscard]] bool hit(float x, float y) const noexcept;
+    [[nodiscard]] bool popup_open() const noexcept { return overflow_open_; }
+    void close_popup() noexcept { overflow_open_ = false; }
 
 private:
     RectF bar_{};
     std::vector<RectF> buttons_;
+    RectF overflow_btn_{};
+    std::size_t overflow_from_ = static_cast<std::size_t>(CommandBarAction::Count);
+    bool overflow_open_ = false;
 };
 
 [[nodiscard]] CommandId command_bar_command(CommandBarAction action) noexcept;
