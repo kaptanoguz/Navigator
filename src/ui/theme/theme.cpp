@@ -23,63 +23,63 @@ Color from_rgba8(appearance::Rgba8 c) noexcept {
                  static_cast<float>(c.b) * inv, static_cast<float>(c.a) * inv};
 }
 
-// Dark: near-black with a faint blue cast; neutrals step up in small, even luminance increments
-// so panels separate without hard edges. One restrained periwinkle accent.
+// Dark: classic neutral graphite charcoal without blue/purple/green cast or glow; restrained warm
+// stone / champagne-amber accent applied consistently across folders, sidebar, storage and rows.
 constexpr Palette kDark{
-    .background = rgb(0x111318),
-    .background_alt = rgb(0x181C25),
-    .surface = rgb(0x171A21),
-    .surface_raised = rgb(0x1E222B),
-    .text_primary = rgb(0xE9EBF1),
-    .text_secondary = rgb(0xA4AAB8),
-    .text_muted = rgb(0x868D9C),
-    .accent = rgb(0x8EA6FF),
-    .border = rgb(0x2B303B),
-    .shadow = Color{0.0F, 0.0F, 0.02F, 0.55F},
-    .keycap_edge = rgb(0x0B0D11),
-    .keycap_border = rgb(0x434A5C),
-    .keycap_text = rgb(0x959BAA),
+    .background = rgb(0x121213),
+    .background_alt = rgb(0x19191B),
+    .surface = rgb(0x19191B),
+    .surface_raised = rgb(0x212124),
+    .text_primary = rgb(0xECECE8),
+    .text_secondary = rgb(0xADADA8),
+    .text_muted = rgb(0x8E8E89),
+    .accent = rgb(0xD4AE7A),
+    .border = rgb(0x2C2C30),
+    .shadow = Color{0.0F, 0.0F, 0.0F, 0.55F},
+    .keycap_edge = rgb(0x0B0B0C),
+    .keycap_border = rgb(0x49494E),
+    .keycap_text = rgb(0x9B9B96),
     .row_alt = Color{1.0F, 1.0F, 1.0F, 0.032F},
     .row_hover = Color{1.0F, 1.0F, 1.0F, 0.065F},
-    .selection = Color{0.557F, 0.651F, 1.0F, 0.20F},
-    .selection_inactive = Color{1.0F, 1.0F, 1.0F, 0.085F},
-    .selection_marker = rgb(0x8EA6FF),
-    .focus_ring = Color{0.557F, 0.651F, 1.0F, 0.80F},
+    .selection = Color{0.831F, 0.682F, 0.478F, 0.22F},
+    .selection_inactive = Color{1.0F, 0.99F, 0.97F, 0.090F},
+    .selection_marker = rgb(0xD4AE7A),
+    .focus_ring = Color{0.831F, 0.682F, 0.478F, 0.82F},
     .control_hover = Color{1.0F, 1.0F, 1.0F, 0.06F},
     .control_pressed = Color{1.0F, 1.0F, 1.0F, 0.10F},
     .danger = rgb(0xFF8F86),
-    .danger_surface = rgb(0x2B1A1E),
-    .danger_border = rgb(0x4D2A30),
-    .scrollbar = Color{0.80F, 0.83F, 0.90F, 0.28F},
-    .scrollbar_hover = Color{0.80F, 0.83F, 0.90F, 0.50F},
-    .icon_folder_back = rgb(0x546AAE),
-    .icon_folder_front = rgb(0x7D95E6),
-    .icon_page = rgb(0x2F3644),
-    .icon_page_border = rgb(0x758093),
-    .tint_image = rgb(0x4CC2B0),
-    .tint_audio = rgb(0xE57BB8),
-    .tint_video = rgb(0xA88BF0),
-    .tint_archive = rgb(0xE0B04E),
-    .tint_code = rgb(0x6CC488),
-    .tint_document = rgb(0x7FA0F0),
-    .tint_pdf = rgb(0xEF6B62),
-    .tint_sheet = rgb(0x55B96E),
-    .tint_slides = rgb(0xEF925A),
-    .tint_program = rgb(0x9AA3B5),
-    .on_accent = rgb(0x0F1220),
+    .danger_surface = rgb(0x2B1A1C),
+    .danger_border = rgb(0x4D2A2E),
+    .scrollbar = Color{0.84F, 0.84F, 0.82F, 0.28F},
+    .scrollbar_hover = Color{0.84F, 0.84F, 0.82F, 0.50F},
+    .icon_folder_back = rgb(0x9A784B),
+    .icon_folder_front = rgb(0xCCA56E),
+    .icon_page = rgb(0x2E2E32),
+    .icon_page_border = rgb(0x7E7E84),
+    .tint_image = rgb(0x5EB8A6),
+    .tint_audio = rgb(0xD982B2),
+    .tint_video = rgb(0xC2956E),
+    .tint_archive = rgb(0xDDA955),
+    .tint_code = rgb(0x78BA88),
+    .tint_document = rgb(0xB8B4AC),
+    .tint_pdf = rgb(0xE67067),
+    .tint_sheet = rgb(0x64B478),
+    .tint_slides = rgb(0xE5935C),
+    .tint_program = rgb(0xA6A6AA),
+    .on_accent = rgb(0x18140E),
     .warning = rgb(0xE5A93B),
-    .match = rgb(0xA3B6FF),
-    .chip = Color{0.557F, 0.651F, 1.0F, 0.16F},
-    .chip_text = rgb(0xB4C3FF),
-    .control_border = rgb(0x737A8C),
-    .backdrop_wash = Color{0.557F, 0.651F, 1.0F, 0.055F},
-    .card_bg = rgb(0x1B1F27),
+    .match = rgb(0xDEC094),
+    .chip = Color{0.831F, 0.682F, 0.478F, 0.16F},
+    .chip_text = rgb(0xE2C498),
+    .control_border = rgb(0x79797E),
+    .backdrop_wash = Color{0.0F, 0.0F, 0.0F, 0.0F},
+    .card_bg = rgb(0x1D1D20),
     .divider = Color{1.0F, 1.0F, 1.0F, 0.08F},
-    .toolbar_bg = rgb(0x151820),
+    .toolbar_bg = rgb(0x161618),
     .tag_dot_border = Color{1.0F, 1.0F, 1.0F, 0.24F},
-    .glass_highlight = Color{1.0F, 1.0F, 1.0F, 0.06F},
-    .success = rgb(0x52D681),
-    .success_surface = rgb(0x162920),
+    .glass_highlight = Color{1.0F, 1.0F, 1.0F, 0.03F},
+    .success = rgb(0x68C482),
+    .success_surface = rgb(0x18261D),
 };
 
 // Light: cool paper white with Soft-Glass tokens; accent deepened for contrast on white.
@@ -596,9 +596,13 @@ Palette apply_accent(Palette p, appearance::Rgba8 accent, Theme base) noexcept {
     p.chip = p.accent.with_alpha(base == Theme::Light ? 0.14F : 0.18F);
     p.chip_text = base == Theme::Light ? mix(p.accent, rgb(0x000000), 0.22F)
                                        : mix(p.accent, rgb(0xFFFFFF), 0.22F);
-    p.selection = p.accent.with_alpha(base == Theme::Light ? 0.14F : 0.20F);
+    p.selection = p.accent.with_alpha(base == Theme::Light ? 0.14F : 0.22F);
     p.focus_ring = p.accent.with_alpha(0.82F);
-    p.backdrop_wash = p.accent.with_alpha(base == Theme::Light ? 0.045F : 0.055F);
+    p.icon_folder_back = base == Theme::Light ? mix(p.accent, rgb(0xFFFFFF), 0.15F)
+                                              : mix(p.accent, rgb(0x000000), 0.30F);
+    p.icon_folder_front = base == Theme::Light ? mix(p.accent, rgb(0xFFFFFF), 0.36F)
+                                               : mix(p.accent, rgb(0xFFFFFF), 0.04F);
+    p.backdrop_wash = p.accent.with_alpha(base == Theme::Light ? 0.045F : 0.035F);
     // Keep on_accent readable: pick the better of near-black / white (some accents fail both
     // naive luminance thresholds — e.g. vivid magenta).
     {

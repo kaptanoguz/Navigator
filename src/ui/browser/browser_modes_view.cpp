@@ -534,9 +534,12 @@ void BrowserView::draw_grouped_details(const BrowserFrame& f, const Layout& l) {
                 }
             }
 
-            if (sel) {
-                r.fill_rounded_rect(rr, rad,
-                                    f.focused ? pal.selection : pal.selection.with_alpha(0.5F));
+            if (sel || cur) {
+                const Color fill =
+                    sel ? (f.focused ? pal.selection : pal.selection_inactive)
+                        : (f.focused ? pal.selection.with_alpha(pal.selection.a * 0.80F)
+                                     : pal.selection_inactive);
+                r.fill_rounded_rect(rr, rad, fill);
             } else if (inside) {
                 r.fill_rounded_rect(rr, rad, pal.row_hover);
             }
@@ -580,7 +583,15 @@ void BrowserView::draw_grouped_details(const BrowserFrame& f, const Layout& l) {
                         const ShapedText st = p.shape(type::numeric, "\xE2\x80\xA6");
                         p.draw(st, l.size_r - st.width(),
                                std::round(mid + (0.5F * st.cap_height())), pal.text_muted);
+                    } else {
+                        const ShapedText st = p.shape(type::numeric, "\xE2\x80\x94");
+                        p.draw(st, l.size_r - st.width(),
+                               std::round(mid + (0.5F * st.cap_height())), pal.text_muted);
                     }
+                } else {
+                    const ShapedText st = p.shape(type::numeric, "\xE2\x80\x94");
+                    p.draw(st, l.size_r - st.width(), std::round(mid + (0.5F * st.cap_height())),
+                           pal.text_muted);
                 }
             }
             if (l.show_type) {
@@ -650,9 +661,11 @@ void BrowserView::draw_icons_view(const BrowserFrame& f, const Layout& l) {
             }
         }
 
-        if (sel) {
-            r.fill_rounded_rect(tile, rad,
-                                f.focused ? pal.selection : pal.selection.with_alpha(0.5F));
+        if (sel || cur) {
+            const Color fill = sel ? (f.focused ? pal.selection : pal.selection_inactive)
+                                   : (f.focused ? pal.selection.with_alpha(pal.selection.a * 0.80F)
+                                                : pal.selection_inactive);
+            r.fill_rounded_rect(tile, rad, fill);
         } else if (inside) {
             r.fill_rounded_rect(tile, rad, pal.row_hover);
         }
@@ -843,9 +856,12 @@ void BrowserView::draw_list_view(const BrowserFrame& f, const Layout& l) {
                 }
             }
 
-            if (sel) {
-                r.fill_rounded_rect(rr, rad,
-                                    f.focused ? pal.selection : pal.selection.with_alpha(0.5F));
+            if (sel || cur) {
+                const Color fill =
+                    sel ? (f.focused ? pal.selection : pal.selection_inactive)
+                        : (f.focused ? pal.selection.with_alpha(pal.selection.a * 0.80F)
+                                     : pal.selection_inactive);
+                r.fill_rounded_rect(rr, rad, fill);
             } else if (inside) {
                 r.fill_rounded_rect(rr, rad, pal.row_hover);
             }
@@ -907,13 +923,13 @@ void BrowserView::draw_tree_view(const BrowserFrame& f, const Layout& l) {
     const float chev_box = std::round(p.px(18.0F));
     bool right_handled = false;
 
-    const std::size_t first = spx > l.pad ? static_cast<std::size_t>((spx - l.pad) / l.row_h) : 0;
-    const std::size_t vis = static_cast<std::size_t>(l.body.h / l.row_h) + 2;
-    const std::size_t last = std::min(rows.size(), first + vis);
+    const std::size_t first = spx > 0.0F ? static_cast<std::size_t>(spx / l.row_h) : 0;
+    const float end_px = std::max(spx + l.rows_clip.h - 0.5F, 0.0F);
+    const std::size_t last = std::min(rows.size(), static_cast<std::size_t>(end_px / l.row_h) + 1);
 
     for (std::size_t i = first; i < last; ++i) {
         const TreeRow& tr_row = rows[i];
-        const float y = l.body.y + l.pad + (static_cast<float>(i) * l.row_h) - spx;
+        const float y = l.rows_clip.y + (static_cast<float>(i) * l.row_h) - spx;
         const RectF rr{l.body.x + inset, y, std::max(l.body.w - (2.0F * inset), 0.0F), l.row_h};
         const bool inside = contains(rr, ptr.x, ptr.y);
         const bool cur = (i == m.tree_cursor());
@@ -1017,7 +1033,15 @@ void BrowserView::draw_tree_view(const BrowserFrame& f, const Layout& l) {
                     const ShapedText st = p.shape(type::numeric, "\xE2\x80\xA6");
                     p.draw(st, l.size_r - st.width(), std::round(mid + (0.5F * st.cap_height())),
                            pal.text_muted);
+                } else {
+                    const ShapedText st = p.shape(type::numeric, "\xE2\x80\x94");
+                    p.draw(st, l.size_r - st.width(), std::round(mid + (0.5F * st.cap_height())),
+                           pal.text_muted);
                 }
+            } else {
+                const ShapedText st = p.shape(type::numeric, "\xE2\x80\x94");
+                p.draw(st, l.size_r - st.width(), std::round(mid + (0.5F * st.cap_height())),
+                       pal.text_muted);
             }
         }
         if (l.show_date && tr_row.entry.mtime != Timestamp{}) {
@@ -1119,16 +1143,16 @@ void BrowserView::draw_columns_view(const BrowserFrame& f, const Layout& l) {
     // Column 1: active folder virtualized rows.
     const std::size_t n = m.row_count();
     const float sp = scroll_px(f);
-    const float top = sp - l.pad;
-    const std::size_t first = top <= 0.0F ? 0 : static_cast<std::size_t>(top / l.row_h);
+    const std::size_t first = sp <= 0.0F ? 0 : static_cast<std::size_t>(sp / l.row_h);
+    const float end_px = std::max(sp + l.rows_clip.h - 0.5F, 0.0F);
     const std::size_t last =
-        n == 0 ? 0 : std::min(n - 1, static_cast<std::size_t>((top + col1.h) / l.row_h));
+        n == 0 ? 0 : std::min(n - 1, static_cast<std::size_t>(end_px / l.row_h));
 
     for (std::size_t i = first; i < n && i <= last; ++i) {
         const fs::DirEntry& e = m.row_entry(i);
-        const float y = col1.y + l.pad + (static_cast<float>(i) * l.row_h) - sp;
+        const float y = l.rows_clip.y + (static_cast<float>(i) * l.row_h) - sp;
         const RectF rr = snap(RectF{col1.x + pad, y, col1.w - (2.0F * pad) - p.px(10.0F), l.row_h});
-        if (rr.bottom() < col1.y || rr.y > col1.bottom()) {
+        if (rr.bottom() <= l.rows_clip.y || rr.y >= l.rows_clip.bottom()) {
             continue;
         }
         const bool sel = m.is_selected(i);
@@ -1148,8 +1172,11 @@ void BrowserView::draw_columns_view(const BrowserFrame& f, const Layout& l) {
                 f.queue.enqueue(CommandId::Activate);
             }
         }
-        if (sel) {
-            r.fill_rounded_rect(rr, rad, f.focused ? pal.selection : pal.selection_inactive);
+        if (sel || cur) {
+            const Color fill = sel ? (f.focused ? pal.selection : pal.selection_inactive)
+                                   : (f.focused ? pal.selection.with_alpha(pal.selection.a * 0.80F)
+                                                : pal.selection_inactive);
+            r.fill_rounded_rect(rr, rad, fill);
         } else if (inside) {
             r.fill_rounded_rect(rr, rad, pal.row_hover);
         }

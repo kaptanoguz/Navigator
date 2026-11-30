@@ -1557,6 +1557,9 @@ void App::Impl::handle_event(const SDL_Event& event) {
         }
         break;
     case SDL_EVENT_MOUSE_WHEEL: {
+        pointer.x = event.wheel.mouse_x * pixel_density;
+        pointer.y = event.wheel.mouse_y * pixel_density;
+        pointer.inside = true;
         float y = event.wheel.y;
         float x = event.wheel.x;
         if (event.wheel.direction == SDL_MOUSEWHEEL_FLIPPED) {
@@ -2746,6 +2749,10 @@ void App::Impl::execute(const Command& command) {
         filter_tab = layout::TabId{};
     }
     if (command.id == CommandId::ClearSelection) {
+        if (command_bar_.popup_open()) {
+            command_bar_.close_popup();
+            return;
+        }
         if (show_tags_popup_) {
             show_tags_popup_ = false;
             tags_popup_.reset_editor();
@@ -4714,9 +4721,12 @@ void App::Impl::apply_intents() {
         case Kind::DeleteLayout: layout_intent(in); break;
         case Kind::SidebarOpen: open_sidebar_row(in.row, in.additive); break;
         case Kind::SidebarToggleSection: {
+            if (in.index >= layout::kSidebarSectionCount) {
+                tags_section_collapsed_ = !tags_section_collapsed_;
+                break;
+            }
             layout::SidebarState st = workspace->sidebar();
-            const auto sec = static_cast<layout::SidebarSection>(
-                std::min<std::size_t>(in.index, layout::kSidebarSectionCount - 1));
+            const auto sec = static_cast<layout::SidebarSection>(in.index);
             st.set_collapsed(sec, !st.is_collapsed(sec));
             workspace->set_sidebar(st);
             break;
@@ -5535,7 +5545,7 @@ void App::Impl::draw_frame(double t_ms, double dt_ms) {
         .theme = theme,
         .workspace = *workspace,
         .keymap = keymap,
-        .pointer = overlay_open ? masked : pointer,
+        .pointer = (overlay_open || command_bar_.popup_open()) ? masked : pointer,
         .queue = queue,
         .intents = intents,
         .width = static_cast<float>(w),
@@ -5593,16 +5603,8 @@ void App::Impl::draw_frame(double t_ms, double dt_ms) {
     const bool sidebar_shown = sidebar_rect.w > 0.0F;
     frame.content = ui::RectF{sidebar_rect.w, 0.0F, static_cast<float>(w) - sidebar_rect.w,
                               static_cast<float>(h)};
-    // Phase 6: the Inspector docks right of or below the pane tree.
-    {
-        layout::InspectorState st = workspace->inspector();
-        st.visible = st.visible && inspector.visible();
-        dock =
-            ui::inspector::dock_inspector(st, frame.content, scale, static_cast<double>(w) / scale,
-                                          static_cast<double>(h) / scale);
-        frame.content = dock.list;
-    }
-    // v0.2.0 command bar: collapsible strip at the top of the pane area.
+    // v0.2.0 command bar: spans the full width right of the sidebar so the Inspector docks below
+    // it and never clips trailing toolbar buttons.
     ui::RectF cmd_bar_rect{};
     if (appearance_settings.show_command_bar) {
         const float ch = command_bar_.preferred_height(painter);
@@ -5611,6 +5613,17 @@ void App::Impl::draw_frame(double t_ms, double dt_ms) {
             frame.content.y += ch;
             frame.content.h -= ch;
         }
+    } else {
+        command_bar_.close_popup();
+    }
+    // Phase 6: the Inspector docks right of or below the pane tree (below the command bar).
+    {
+        layout::InspectorState st = workspace->inspector();
+        st.visible = st.visible && inspector.visible();
+        dock =
+            ui::inspector::dock_inspector(st, frame.content, scale, static_cast<double>(w) / scale,
+                                          static_cast<double>(h) / scale);
+        frame.content = dock.list;
     }
     // v0.2.0 staging shelf: a strip along the bottom of the pane area while it is shown.
     ui::RectF shelf_rect{};
@@ -5624,7 +5637,11 @@ void App::Impl::draw_frame(double t_ms, double dt_ms) {
     }
     // The theme switch lives in the full sidebar's top bar; icon-only leaves it in the strip.
     frame.sidebar_visible = sidebar_shown && !sidebar_icon_only;
-    const bool popup = view.popup_open() || overlay_open;
+    const bool other_popup = view.popup_open() || overlay_open;
+    const bool popup = other_popup || command_bar_.popup_open();
+    if (command_bar_.popup_open()) {
+        frame.list_keyboard = false;
+    }
     const ui::SidebarFrame sf{
         .painter = painter,
         .palette = pal,
@@ -5758,19 +5775,21 @@ void App::Impl::draw_frame(double t_ms, double dt_ms) {
     frame.ops_hit = [this](float x, float y) { return ops_view.hit(x, y); };
     view.update(frame);
     view.draw(frame);
+    const ui::RectF full_viewport{0.0F, 0.0F, static_cast<float>(w), static_cast<float>(h)};
     if (cmd_bar_rect.h > 0.0F) {
         const ui::CommandBarFrame cbf{
             .painter = painter,
             .palette = pal,
-            .pointer = popup ? masked : pointer,
+            .pointer = other_popup ? masked : pointer,
             .queue = queue,
             .intents = intents,
             .bounds = cmd_bar_rect,
             .visible = true,
-            .enabled = !popup,
+            .enabled = !other_popup,
             .icon_pack = icon_pack_.empty() ? nullptr : &icon_pack_,
         };
         command_bar_.draw(cbf);
+        command_bar_.draw_overlay(cbf, full_viewport);
     }
     if (shelf_rect.h > 0.0F) {
         const ui::ShelfFrame shelf_frame{
@@ -5791,7 +5810,6 @@ void App::Impl::draw_frame(double t_ms, double dt_ms) {
         shelf_view.draw(shelf_frame);
     }
     // Phase 8 overlays (drawn above workspace and ops overlays).
-    const ui::RectF full_viewport{0.0F, 0.0F, static_cast<float>(w), static_cast<float>(h)};
     if (context_menu.is_open()) {
         if (const auto act = context_menu.draw(painter, pal, full_viewport, pointer)) {
             apply_menu_action(*act);

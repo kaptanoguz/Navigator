@@ -156,6 +156,7 @@ private:
         RectF panel;
         RectF header;
         RectF body;
+        RectF rows_clip;
         RectF status;
         float pad = 0.0F;   // px above the first / below the last row
         float row_h = 0.0F; // px

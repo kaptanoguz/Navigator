@@ -226,7 +226,7 @@ TEST_CASE("SidebarModel Tags section: default compatibility, EN/TR labels, count
         }
     }
     REQUIRE(tag_header != nullptr);
-    CHECK(tag_header->label == "ETİKETLER");
+    CHECK(tag_header->label == "Etiketler");
     CHECK(tag_header->count == 8);
 
     REQUIRE(red_row != nullptr);
