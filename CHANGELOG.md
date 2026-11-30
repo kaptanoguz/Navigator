@@ -1,5 +1,16 @@
 # Changelog
 
+## [0.2.1] - 2026-11-30
+
+### Fixed & Polished
+- **List Bottom Clipping & Status Bar Gap**: Quantized visible row clip height (`rows_clip`) to whole row steps with clean bottom padding and added a `6dp` visual gap between the file list panel and the status bar so the last visible row never slices in half.
+- **Command Bar Layout & Overflow Menu**: Docked the right Preview/Inspector panel below the full-width top Command Bar and added a `"…"` overflow dropdown menu when narrowed so actions (`View`, `Shelf`, `Organizer`) never disappear.
+- **Neutral Classic Dark Theme**: Replaced the blue-purple accent and blue-cast dark neutrals in the default Dark theme with neutral graphite surfaces (`#121213` / `#19191B`) and a warm stone accent (`#D4AE7A`) without glow or backdrop wash, applied consistently across sidebar selection, folder icons, storage bars, active view button, and selected rows.
+- **Sidebar Tags & Scrolling**: Changed the `TAGS` / `ETİKETLER` header to normal sentence case (`Tags` / `Etiketler`), removed the bottom fade gradient that washed out lower tags, fixed `SDL_EVENT_MOUSE_WHEEL` coordinates and Tags section collapse toggle, and added an always-visible draggable scrollbar when sidebar content overflows.
+- **Storage Volume Truncation & Tooltip**: Switched volume labels from middle ellipsis to end ellipsis (`Elide::End`) and added full volume name, free space, and mount source hover tooltips clamped cleanly inside the window bounds.
+- **Folder Size Placeholder**: Displayed a subtle `—` in the `Size` column for folders whose recursive size has not been computed.
+- **Selected & Active Row Highlight**: Added a soft, readable background fill and left accent marker on selected and active cursor rows so they stand out clearly against zebra stripes.
+
 ## [0.2.0] - 2026-11-30
 
 ### Highlights

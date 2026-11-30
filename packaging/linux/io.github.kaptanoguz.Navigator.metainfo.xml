@@ -20,6 +20,16 @@
     <binary>navigator</binary>
   </provides>
   <releases>
+    <release version="0.2.1" date="2026-11-30">
+      <description>
+        <p>Visual polish release: clean whole-row list clipping, full-width Command Bar with overflow menu, neutral dark theme with warm-stone accent, sidebar scrolling and Tags polish, end-elided volume names with full-name tooltips, folder size placeholders, and clearer row selection fill.</p>
+      </description>
+    </release>
+    <release version="0.2.0" date="2026-11-30">
+      <description>
+        <p>Fluent searchable context menus everywhere, Color Tags, Staging Shelf, Disk Usage Treemap, Properties &amp; Hashes, Archive Creation &amp; Smart Extract, Folder Aliases, Folder Organizer, Quick Actions, and 4 new built-in themes.</p>
+      </description>
+    </release>
     <release version="0.1.0" date="2026-11-24">
       <description>
         <p>Initial 0.1.0 release with .deb packaging, full keyboard-driven browser, preview inspector, file operations, and Linux extras.</p>
