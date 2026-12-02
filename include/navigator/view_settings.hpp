@@ -109,7 +109,7 @@ inline constexpr int kZoomStepPercent = 25;
 
 // Keeps only the Size, Type and Modified bits.
 [[nodiscard]] constexpr std::uint8_t normalize_hidden_columns(std::uint8_t hidden) noexcept {
-    constexpr std::uint8_t kMeta =
+    constexpr auto kMeta =
         static_cast<std::uint8_t>((1U << static_cast<unsigned>(ColumnId::Size)) |
                                   (1U << static_cast<unsigned>(ColumnId::Type)) |
                                   (1U << static_cast<unsigned>(ColumnId::Modified)));
