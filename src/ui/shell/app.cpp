@@ -2419,8 +2419,10 @@ void App::Impl::sidebar_menu(std::size_t row, float x, float y) {
             if (!cur.empty()) {
                 menu_target_path = cur;
                 open_context_menu_at(menu::MenuKind::Breadcrumb, x, y, {});
+                return;
             }
         }
+        open_context_menu_at(menu::MenuKind::Chrome, x, y, {});
         return;
     }
     if (r.item()) {
@@ -2928,6 +2930,18 @@ void App::Impl::execute(const Command& command) {
                                        ? view::GroupBy::Size
                                        : view::next_group_by(m.group_by());
         m.set_group_by(next);
+        persist_view_change(m);
+        return;
+    }
+    case CommandId::ToggleColumnSize:
+    case CommandId::ToggleColumnType:
+    case CommandId::ToggleColumnModified: {
+        ui::BrowserModel& m = workspace->active_model();
+        const view::ColumnId col = command.id == CommandId::ToggleColumnSize ? view::ColumnId::Size
+                                   : command.id == CommandId::ToggleColumnType
+                                       ? view::ColumnId::Type
+                                       : view::ColumnId::Modified;
+        m.toggle_detail_column(col);
         persist_view_change(m);
         return;
     }
@@ -4144,6 +4158,20 @@ void App::Impl::open_context_menu_at(menu::MenuKind kind, float x, float y,
         context_menu.set_item_enabled("tab.close_left", loc.has_value() && loc->index > 0);
     } else if (kind == menu::MenuKind::TrashRow || kind == menu::MenuKind::TrashBackground) {
         context_menu.set_item_enabled("trash.empty", trash_model && trash_model->count() > 0);
+    }
+    if (workspace) {
+        const ui::BrowserModel& m = workspace->active_model();
+        context_menu.set_item_checked("view.column_size",
+                                      view::column_shown(m.hidden_columns(), view::ColumnId::Size));
+        context_menu.set_item_checked("view.column_type",
+                                      view::column_shown(m.hidden_columns(), view::ColumnId::Type));
+        context_menu.set_item_checked(
+            "view.column_modified",
+            view::column_shown(m.hidden_columns(), view::ColumnId::Modified));
+        context_menu.set_item_checked("view.toggle_sidebar", workspace->sidebar().visible);
+        context_menu.set_item_checked("view.inspect", inspector.visible());
+        context_menu.set_item_checked("view.toggle_command_bar",
+                                      appearance_settings.show_command_bar);
     }
 }
 

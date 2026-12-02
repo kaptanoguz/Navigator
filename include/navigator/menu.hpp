@@ -210,6 +210,9 @@ struct QuickAction {
 //                   (file.delete_permanently) ; Empty Trash (trash.empty)
 //   TrashBackground [last group] Empty Trash (trash.empty)
 //   Breadcrumb      Open in New Tab ; Copy Path (edit.copy_path, CurrentFolder)
+//   Chrome          Details column visibility (Size, Type, Modified) and show/hide for the
+//                   sidebar, Inspector and Command Bar. Column-header right-click and an empty
+//                   sidebar right-click open this menu directly.
 enum class MenuKind : std::uint8_t {
     ListRow,
     ListBackground,
@@ -223,6 +226,7 @@ enum class MenuKind : std::uint8_t {
     Breadcrumb,
     SidebarTag,
     ShelfItem,
+    Chrome,
 };
 
 [[nodiscard]] std::string_view to_string(MenuKind kind) noexcept;

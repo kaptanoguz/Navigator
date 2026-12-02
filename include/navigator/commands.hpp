@@ -52,7 +52,8 @@ namespace navigator {
 //              9B / Phase 10)
 //   1450-1499  v0.2.0 file extras, archives, tags, shelf, disk usage, organizer, sort, themes
 //              (Phase 12)
-//   1500+      reserved for later phases
+//   1499-1501  details column visibility (Size, Type, Modified)
+//   1502+      reserved for later phases
 // Every id except None is registered by register_builtin_commands() and appears in the palette.
 // `arg` meanings are listed per id; "arg: 0" means the command ignores it.
 enum class CommandId : std::uint32_t {
@@ -433,6 +434,9 @@ enum class CommandId : std::uint32_t {
     SetThemeNord = 1496,           // "theme.nord"               switch theme to Nord
     SetThemeCatppuccin = 1497,     // "theme.catppuccin_mocha"   switch theme to Catppuccin Mocha
     SetThemeWarmSlate = 1498,      // "theme.warm_slate"         switch theme to Warm Slate
+    ToggleColumnSize = 1499,       // "view.column_size"         show/hide the Details Size column
+    ToggleColumnType = 1500,       // "view.column_type"         show/hide the Details Type column
+    ToggleColumnModified = 1501, // "view.column_modified"     show/hide the Details Modified column
 };
 
 // Bit flags for the `arg` of CopyPath. Unknown bits are ignored (reserved).

@@ -578,6 +578,9 @@ bool Workspace::execute(const Command& command) {
     case CommandId::SortToggleDirection:
     case CommandId::SortToggleFoldersFirst:
     case CommandId::ToggleCommandBar:
+    case CommandId::ToggleColumnSize:
+    case CommandId::ToggleColumnType:
+    case CommandId::ToggleColumnModified:
     case CommandId::SetThemeDark:
     case CommandId::SetThemeLight:
     case CommandId::SetThemeOledBlack:

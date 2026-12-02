@@ -167,6 +167,7 @@ void BrowserModel::copy_from(const BrowserModel& other) {
     zoom_percent_ = other.zoom_percent_;
     group_by_ = other.group_by_;
     column_order_ = other.column_order_;
+    hidden_columns_ = other.hidden_columns_;
     view_scope_ = other.view_scope_;
     view_rule_path_ = other.view_rule_path_;
     tag_store_ = other.tag_store_;
@@ -1296,6 +1297,9 @@ bool BrowserModel::execute(const Command& command) {
     case CommandId::SortToggleDirection:
     case CommandId::SortToggleFoldersFirst:
     case CommandId::ToggleCommandBar:
+    case CommandId::ToggleColumnSize:
+    case CommandId::ToggleColumnType:
+    case CommandId::ToggleColumnModified:
     case CommandId::SetThemeDark:
     case CommandId::SetThemeLight:
     case CommandId::SetThemeOledBlack:
@@ -1614,6 +1618,7 @@ view::ViewSettings BrowserModel::view_settings() const noexcept {
     s.sort = sort_;
     s.show_hidden = show_hidden_;
     s.columns = column_order_;
+    s.hidden_columns = hidden_columns_;
     return s;
 }
 
@@ -1659,6 +1664,7 @@ void BrowserModel::apply_view_settings(const view::ViewSettings& raw, view::View
     zoom_percent_ = s.zoom_percent;
     group_by_ = s.group_by;
     column_order_ = s.columns;
+    hidden_columns_ = s.hidden_columns;
     view_scope_ = scope;
     view_rule_path_ = std::move(rule_path);
     if (group_changed) {
@@ -1735,6 +1741,15 @@ void BrowserModel::set_group_by(view::GroupBy group) {
     }
     group_by_ = group;
     collapsed_groups_.clear();
+    ++content_serial_;
+}
+
+void BrowserModel::toggle_detail_column(view::ColumnId col) {
+    const std::uint8_t next = view::toggle_column_bit(hidden_columns_, col);
+    if (next == hidden_columns_) {
+        return;
+    }
+    hidden_columns_ = next;
     ++content_serial_;
 }
 

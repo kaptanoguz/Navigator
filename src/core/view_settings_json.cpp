@@ -64,6 +64,16 @@ OutJson settings_to_json(const ViewSettings& raw) {
     }
     j["columns"] = std::move(cols);
 
+    if (s.hidden_columns != 0) {
+        OutJson hidden = OutJson::array();
+        for (ColumnId col : {ColumnId::Size, ColumnId::Type, ColumnId::Modified}) {
+            if (!column_shown(s.hidden_columns, col)) {
+                hidden.push_back(std::string(to_string(col)));
+            }
+        }
+        j["hidden_columns"] = std::move(hidden);
+    }
+
     OutJson sort = OutJson::object();
     sort["key"] = std::string(sort_key_to_string(s.sort.key));
     sort["descending"] = s.sort.descending;
@@ -116,6 +126,21 @@ ViewSettings settings_from_json(const InJson& obj) {
         if (idx > 0) {
             s.columns = normalize_columns(order);
         }
+    }
+
+    if (const InJson* hidden = member(obj, "hidden_columns");
+        hidden != nullptr && hidden->is_array()) {
+        std::uint8_t mask = 0;
+        for (const InJson& item : *hidden) {
+            if (const auto name = as_string(&item)) {
+                if (const auto col = parse_column_id(*name)) {
+                    if (*col != ColumnId::Name) {
+                        mask = static_cast<std::uint8_t>(mask | column_bit(*col));
+                    }
+                }
+            }
+        }
+        s.hidden_columns = mask;
     }
 
     if (const InJson* sort = member(obj, "sort"); sort != nullptr && sort->is_object()) {

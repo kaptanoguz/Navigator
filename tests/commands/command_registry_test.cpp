@@ -25,8 +25,8 @@ constexpr auto kTestB = static_cast<CommandId>(901);
 // OpenInNewTab, 10 tab, 5 pane, 3 layout, 1 window; Phase 4: 2 view, GoTo, 1 sidebar,
 // 4 bookmarks, 2 recents, 1 edit; Phase 5: 2 list filter, 6 search; Phase 6: view.inspect,
 // 7 inspector; Phase 7: 5 edit, 7 file, 3 ops, 3 trash; Phase 8: 8; Phase 9: 19; Phase 10: 5;
-// Phase 12 (v0.2.0): 42.
-constexpr std::size_t kBuiltinCount = 18 + 20 + 11 + 8 + 8 + 18 + 8 + 19 + 8 + 5 + 42;
+// Phase 12 (v0.2.0): 45 (includes Details column visibility toggles).
+constexpr std::size_t kBuiltinCount = 18 + 20 + 11 + 8 + 8 + 18 + 8 + 19 + 8 + 5 + 45;
 
 struct Expected {
     CommandId id;
@@ -540,6 +540,9 @@ TEST_CASE("Phase 12 (v0.2.0) ids: stable values, names, registered with cmd.<nam
         {CommandId::SetThemeNord, 1496, "theme.nord"},
         {CommandId::SetThemeCatppuccin, 1497, "theme.catppuccin_mocha"},
         {CommandId::SetThemeWarmSlate, 1498, "theme.warm_slate"},
+        {CommandId::ToggleColumnSize, 1499, "view.column_size"},
+        {CommandId::ToggleColumnType, 1500, "view.column_type"},
+        {CommandId::ToggleColumnModified, 1501, "view.column_modified"},
     };
     CommandRegistry registry;
     REQUIRE(navigator::register_builtin_commands(registry));
@@ -550,7 +553,7 @@ TEST_CASE("Phase 12 (v0.2.0) ids: stable values, names, registered with cmd.<nam
         CHECK(e.value > previous);
         previous = e.value;
         CHECK(e.value >= 1450);
-        CHECK(e.value <= 1499);
+        CHECK(e.value <= 1501);
         CHECK(navigator::to_string(e.id) == e.name);
         const CommandInfo* by_id = registry.find(e.id);
         REQUIRE(by_id != nullptr);

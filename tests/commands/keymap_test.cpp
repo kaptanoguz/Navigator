@@ -614,7 +614,10 @@ TEST_CASE("every default binding resolves to a registered built-in", "[keymap][d
                                       CommandId::SetThemeOledBlack,
                                       CommandId::SetThemeNord,
                                       CommandId::SetThemeCatppuccin,
-                                      CommandId::SetThemeWarmSlate};
+                                      CommandId::SetThemeWarmSlate,
+                                      CommandId::ToggleColumnSize,
+                                      CommandId::ToggleColumnType,
+                                      CommandId::ToggleColumnModified};
     for (const CommandInfo& info : registry.all()) {
         INFO("command " << info.name);
         CHECK(bound.contains(info.id) == !unbound.contains(info.id));
@@ -727,7 +730,10 @@ TEST_CASE("docs/keymap.md (unbound) rows are exactly the unbound built-ins", "[k
                                               "theme.oled_black",
                                               "theme.nord",
                                               "theme.catppuccin_mocha",
-                                              "theme.warm_slate"});
+                                              "theme.warm_slate",
+                                              "view.column_size",
+                                              "view.column_type",
+                                              "view.column_modified"});
     std::set<std::string> actual;
     for (const CommandInfo& info : registry.all()) {
         if (keymap.chords_for(info.name).empty()) {

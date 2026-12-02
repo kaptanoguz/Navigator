@@ -40,6 +40,7 @@ enum Glyph : int {
     GAlert = 10,
     GEntry = 11,
     GEmpty = 12,
+    GClose = 13,
 };
 
 // Opaque `overlay` over `base` (translucent palette overlays composited once).
@@ -378,6 +379,9 @@ bool InspectorView::icon_button(const InspectorFrame& f, const RectF& rect, Hot 
         r.fill_rounded_rect(RectF{g.x + (7.0F * u), g.y + (6.0F * u), 5.0F * u, 4.0F * u}, u, ink);
         break;
     }
+    case GClose:
+        draw_line_icon(r, LineIcon::Close, x, y, s, t, ink, pal.surface_raised, false);
+        break;
     default: break;
     }
     return fired;
@@ -393,11 +397,18 @@ void InspectorView::draw_header(const InspectorFrame& f, const RectF& area) {
     float right = area.right();
     const float by = std::round(area.center_y() - (0.5F * b));
 
+    // Close sits at the right edge so the docked column can be dismissed without a shortcut.
+    RectF br{right - b, by, b, b};
+    if (icon_button(f, br, Hot::Close, GClose, false, tr("inspector.tip.close"))) {
+        f.queue.enqueue(CommandId::Inspect);
+    }
+    right = br.x - gap;
+
     // Placement (cycles Auto -> Right -> Bottom) and lock.
     const int place_glyph = f.state.placement == layout::InspectorPlacement::Auto    ? GPlaceAuto
                             : f.state.placement == layout::InspectorPlacement::Right ? GPlaceRight
                                                                                      : GPlaceBottom;
-    RectF br{right - b, by, b, b};
+    br = RectF{right - b, by, b, b};
     if (icon_button(f, br, Hot::Placement, place_glyph, false, tr("inspector.tip.placement"))) {
         f.queue.enqueue(CommandId::CycleInspectorPlacement);
     }
@@ -487,6 +498,11 @@ void InspectorView::draw_header(const InspectorFrame& f, const RectF& area) {
         r.fill_rect(RectF{area.x, area.bottom() - std::round(p.px(2.0F)), std::round(p.px(28.0F)),
                           std::round(p.px(2.0F))},
                     pal.accent.with_alpha(0.8F));
+    }
+    // Right-click the header hides the docked column.
+    const PointerInput& ptr = f.pointer;
+    if (ptr.right_pressed && ptr.inside && contains(area, ptr.x, ptr.y)) {
+        f.queue.enqueue(CommandId::Inspect);
     }
 }
 

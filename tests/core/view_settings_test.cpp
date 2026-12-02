@@ -36,6 +36,34 @@ TEST_CASE("view.column reorder and normalization", "[view_settings]") {
             ColumnOrder{ColumnId::Type, ColumnId::Name, ColumnId::Size, ColumnId::Modified});
 }
 
+TEST_CASE("view.hidden detail columns keep Name and round-trip", "[view_settings]") {
+    CHECK(column_shown(0, ColumnId::Name));
+    CHECK(column_shown(0, ColumnId::Size));
+    const std::uint8_t hidden = toggle_column_bit(0, ColumnId::Modified);
+    CHECK_FALSE(column_shown(hidden, ColumnId::Modified));
+    CHECK(column_shown(hidden, ColumnId::Size));
+    CHECK(column_shown(toggle_column_bit(hidden, ColumnId::Name), ColumnId::Name));
+    CHECK(normalize_hidden_columns(
+              static_cast<std::uint8_t>(hidden | 0xF0U | column_bit(ColumnId::Name))) == hidden);
+
+    ViewSettingsStore store;
+    ViewSettings g;
+    g.hidden_columns = hidden;
+    store.set_global(g);
+    const auto json = to_json(store);
+    REQUIRE(json.has_value());
+    CHECK(json->find("hidden_columns") != std::string::npos);
+    CHECK(json->find("modified") != std::string::npos);
+    const auto decoded = from_json(*json);
+    REQUIRE(decoded.has_value());
+    CHECK(decoded->global().hidden_columns == hidden);
+
+    ViewSettingsStore plain;
+    const auto empty = to_json(plain);
+    REQUIRE(empty.has_value());
+    CHECK(empty->find("hidden_columns") == std::string::npos);
+}
+
 TEST_CASE("view.hierarchical resolution precedence: Folder > deepest Hierarchy > Global",
           "[view_settings]") {
     ViewSettingsStore store;
