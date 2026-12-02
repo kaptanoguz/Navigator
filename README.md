@@ -21,7 +21,8 @@
 - **Instant Filtering & Search** — Start typing anywhere to filter files, flatten subfolders (`Ctrl+E`), or search inside file contents (`Ctrl+Shift+G`).
 - **Built-in Preview Inspector** — Press `Space` to inspect images, videos, text files, EXIF metadata, and folder summaries.
 - **Safe File Operations** — Background copy/move with conflict handling, XDG Trash support, multi-step Undo/Redo (`Ctrl+Z`), and interactive **Batch Rename** (`Shift+F2`).
-- **Customizable** — Command Palette (`Ctrl+Shift+P`), remappable shortcuts, Dark & Light themes, custom JSON color schemes, and English / Turkish UI.
+- **Customizable** — Command Palette (`Ctrl+Shift+P`), remappable shortcuts, Fluent Soft-Glass themes (OLED Black, Nord, Catppuccin Mocha, Warm Slate), custom accent & icon packs, and English / Turkish UI.
+- **v0.3 extras** — Staging Shelf, Disk Usage Treemap, Properties & Hashes (`Alt+Enter`), Folder Organizer, Color Tags, collapsible Command Bar, and Speed Test.
 - **Linux Extras** — Browse inside `.zip` / `.tar` / `.7z` archives, open terminal here (`F4`), view Git status badges, and access network/device mounts (MTP, SMB, SFTP).
 
 <details>
@@ -38,7 +39,7 @@
 Download the latest `.deb` package from [Releases](https://github.com/kaptanoguz/Navigator/releases) and install it:
 
 ```bash
-sudo apt install ./navigator_0.2.1_amd64.deb
+sudo apt install ./navigator_0.3.0_amd64.deb
 ```
 
 ### Set as Default File Manager (Optional)

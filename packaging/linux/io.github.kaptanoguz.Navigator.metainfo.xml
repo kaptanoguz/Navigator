@@ -20,6 +20,11 @@
     <binary>navigator</binary>
   </provides>
   <releases>
+    <release version="0.3.0" date="2026-12-02">
+      <description>
+        <p>Fluent Soft-Glass visual themes (OLED Black, Nord, Catppuccin Mocha, Warm Slate), Command Bar and Speed Test, Shelf / Disk Usage Treemap / Properties &amp; Hashes / Folder Organizer / Tags feature views, plus chrome polish: collapsible idle filter, hideable Details columns, and Sidebar/Inspector/Command Bar visibility toggles.</p>
+      </description>
+    </release>
     <release version="0.2.1" date="2026-11-30">
       <description>
         <p>Visual polish release: clean whole-row list clipping, full-width Command Bar with overflow menu, neutral dark theme with warm-stone accent, sidebar scrolling and Tags polish, end-elided volume names with full-name tooltips, folder size placeholders, and clearer row selection fill.</p>
