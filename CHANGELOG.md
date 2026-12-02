@@ -1,5 +1,15 @@
 # Changelog
 
+## [0.3.0] - 2026-12-02
+
+### Highlights
+- **Fluent + Soft-Glass Visual Theme (Cursor Wave 1)**: Refined Dark & Light palettes; built-in **OLED Black**, **Nord**, **Catppuccin Mocha**, and **Warm Slate** themes; custom accent override & desktop accent detection; backdrop styles (`Solid` / `Soft Tint` / `Glass Wash`); Lucide-inspired vector icons & theme icon-pack loading; collapsible top **Command Bar**; Settings › Appearance theme cards; built-in **Speed Test** view.
+- **Feature Views (Cursor Wave 2)**: Staging **Shelf** strip; interactive squarified **Disk Usage Treemap** + largest-first list; tabbed **Properties** (General / Permissions / Hashes with CRC32–SHA-512); **Folder Organizer** rule editor + dry-run preview; **Tags** create/rename/recolor popup.
+- **Chrome Polish (since 0.2.1)**: Collapsible idle filter under tabs; hideable Details columns (except Name); toggles to hide Sidebar, Inspector, and Command Bar from context menus; Inspector close button.
+
+### Also on main (v0.2 stack)
+Fluent searchable context menus everywhere, color tags + sidebar filter, folder aliases (`@alias`) & address-bar commands, archive create/smart extract, duplicate/new-file/symlink/wallpaper/rotate quick actions, and pure C++20 hash / disk-scan / file-props engines.
+
 ## [0.2.1] - 2026-11-30
 
 ### Fixed & Polished
