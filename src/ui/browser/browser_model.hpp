@@ -365,6 +365,9 @@ public:
     [[nodiscard]] int zoom_percent() const noexcept { return zoom_percent_; }
     [[nodiscard]] view::GroupBy group_by() const noexcept { return group_by_; }
     [[nodiscard]] const view::ColumnOrder& column_order() const noexcept { return column_order_; }
+    [[nodiscard]] std::uint8_t hidden_columns() const noexcept { return hidden_columns_; }
+    // Size, Type and Modified. Name is ignored. Persisted with the folder's view settings.
+    void toggle_detail_column(view::ColumnId col);
     [[nodiscard]] view::ViewScope view_scope() const noexcept { return view_scope_; }
     [[nodiscard]] const Path& view_rule_path() const noexcept { return view_rule_path_; }
 
@@ -583,6 +586,7 @@ private:
     int zoom_percent_ = view::kDefaultZoomPercent;
     view::GroupBy group_by_ = view::GroupBy::None;
     view::ColumnOrder column_order_ = view::kDefaultColumnOrder;
+    std::uint8_t hidden_columns_ = 0;
     view::ViewScope view_scope_ = view::ViewScope::Global;
     Path view_rule_path_;
     std::unordered_set<std::uint8_t> collapsed_groups_;

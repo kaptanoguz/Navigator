@@ -86,6 +86,36 @@ inline constexpr int kZoomStepPercent = 25;
     return percent;
 }
 
+// Bit of `ViewSettings::hidden_columns` for a details column. Name has no bit: it always stays.
+[[nodiscard]] constexpr std::uint8_t column_bit(ColumnId col) noexcept {
+    return static_cast<std::uint8_t>(1U << static_cast<unsigned>(col));
+}
+
+// True when the column is drawn. Name is always shown. Unknown high bits do not hide anything.
+[[nodiscard]] constexpr bool column_shown(std::uint8_t hidden, ColumnId col) noexcept {
+    if (col == ColumnId::Name) {
+        return true;
+    }
+    return (hidden & column_bit(col)) == 0U;
+}
+
+// Flips Size, Type or Modified. Name is unchanged.
+[[nodiscard]] constexpr std::uint8_t toggle_column_bit(std::uint8_t hidden, ColumnId col) noexcept {
+    if (col == ColumnId::Name) {
+        return hidden;
+    }
+    return static_cast<std::uint8_t>(hidden ^ column_bit(col));
+}
+
+// Keeps only the Size, Type and Modified bits.
+[[nodiscard]] constexpr std::uint8_t normalize_hidden_columns(std::uint8_t hidden) noexcept {
+    constexpr std::uint8_t kMeta =
+        static_cast<std::uint8_t>((1U << static_cast<unsigned>(ColumnId::Size)) |
+                                  (1U << static_cast<unsigned>(ColumnId::Type)) |
+                                  (1U << static_cast<unsigned>(ColumnId::Modified)));
+    return static_cast<std::uint8_t>(hidden & kMeta);
+}
+
 // Normalizes a column order so every ColumnId appears exactly once (preserving the first
 // occurrence of each valid column and appending any missing columns in kDefaultColumnOrder).
 [[nodiscard]] constexpr ColumnOrder normalize_columns(const ColumnOrder& order) noexcept {
@@ -220,6 +250,9 @@ struct ViewSettings {
     fs::SortOptions sort;
     bool show_hidden = false;
     ColumnOrder columns = kDefaultColumnOrder;
+    // Bits from column_bit(): Size, Type, Modified. Name cannot be hidden. 0 shows every column
+    // (narrow panes may still drop a column; see plan_columns).
+    std::uint8_t hidden_columns = 0;
 
     friend bool operator==(const ViewSettings&, const ViewSettings&) = default;
 };
@@ -227,6 +260,7 @@ struct ViewSettings {
 [[nodiscard]] inline ViewSettings normalize(ViewSettings s) noexcept {
     s.zoom_percent = clamp_zoom(s.zoom_percent);
     s.columns = normalize_columns(s.columns);
+    s.hidden_columns = normalize_hidden_columns(s.hidden_columns);
     return s;
 }
 
@@ -315,6 +349,8 @@ private:
 //     "group_by": "none" | "date" | "type" | "size",
 //     "show_hidden": false,
 //     "columns": [ "name", "size", "type", "modified" ],
+//     "hidden_columns": [ "size", "type", "modified" ],  // omitted when none are hidden
+
 //     "sort": { "key": ..., "descending": ..., "folders_first": ...,
 //               "natural": ..., "case_insensitive": ... } }
 // Loading is lenient: unknown fields ignored, invalid values fall back to defaults, invalid or

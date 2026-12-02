@@ -264,6 +264,7 @@ TEST_CASE("menu::build_quick_actions and v0.2.0 cascading submenus across all Me
             MenuKind::TabBar,         MenuKind::SidebarPlace,   MenuKind::SidebarBookmark,
             MenuKind::SidebarRecents, MenuKind::TrashRow,       MenuKind::TrashBackground,
             MenuKind::Breadcrumb,     MenuKind::SidebarTag,     MenuKind::ShelfItem,
+            MenuKind::Chrome,
         };
         for (const MenuKind k : all_kinds) {
             const std::vector<Item> arranged = arrange(build(k, reg, ctx, tgt), Pins{});

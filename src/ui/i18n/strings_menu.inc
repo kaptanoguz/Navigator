@@ -1,6 +1,7 @@
 // src/ui/i18n/strings_menu.inc — Wave 1 & 2 menu translation entries (Gemini).
 Entry{"menu.submenu.new", "New", "Yeni"},
 Entry{"menu.submenu.view", "View", "Görünüm"},
+Entry{"menu.hide_sidebar", "Hide sidebar", "Kenar çubuğunu gizle"},
 Entry{"menu.submenu.sort", "Sort by", "Sırala"},
 Entry{"menu.submenu.group", "Group by", "Gruplandır"},
 Entry{"menu.submenu.tags", "Tags", "Etiketler"},

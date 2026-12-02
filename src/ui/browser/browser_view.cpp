@@ -88,9 +88,10 @@ BrowserView::Layout BrowserView::compute_layout(const BrowserFrame& f) const {
     // Columns degrade gracefully in narrow panes (plan_columns): Type goes first, then
     // Modified shortens, then Size goes; Modified is the last to go. Name always stays.
     const ColumnPlan plan = plan_columns((right - (left + icon_gap_px)) / p.scale());
-    l.show_size = plan.size;
-    l.show_type = plan.type;
-    l.show_date = plan.date;
+    const std::uint8_t hidden = f.model.hidden_columns();
+    l.show_size = plan.size && view::column_shown(hidden, view::ColumnId::Size);
+    l.show_type = plan.type && view::column_shown(hidden, view::ColumnId::Type);
+    l.show_date = plan.date && view::column_shown(hidden, view::ColumnId::Modified);
     l.short_date = plan.short_date;
 
     const float size_w = l.show_size ? std::round(p.px(kSizeWidth)) : 0.0F;
@@ -508,12 +509,22 @@ void BrowserView::draw_header(const BrowserFrame& f, const Layout& l) {
         f.model.flattened() && !f.model.query().empty() && !f.model.header_sorted();
 
     const float baseline_mid = l.header.y + (0.5F * l.header.h);
+    bool header_menu = false;
     for (std::size_t i = 0; i < cols.size(); ++i) {
         const Column& c = cols[i];
         // Hit area spans half the gap on each side.
         const RectF cell{c.x0 - (0.5F * gap), l.header.y + p.px(4.0F), (c.x1 - c.x0) + gap,
                          l.header.h - p.px(8.0F)};
         const bool hover = active_ == WidgetId::None && contains(cell, ptr.x, ptr.y);
+        if (ptr.right_pressed && contains(cell, ptr.x, ptr.y)) {
+            header_menu = true;
+            Intent cm;
+            cm.kind = Intent::Kind::OpenContextMenu;
+            cm.index = static_cast<std::size_t>(menu::MenuKind::Chrome);
+            cm.x = ptr.x;
+            cm.y = ptr.y;
+            f.intents.push_back(std::move(cm));
+        }
         if (ptr.pressed && hover) {
             active_ = WidgetId::Header;
             active_index_ = i;
@@ -573,6 +584,14 @@ void BrowserView::draw_header(const BrowserFrame& f, const Layout& l) {
                          sort.descending ? Direction::Down : Direction::Up,
                          std::max(1.0F, p.px(1.3F)), pal.text_secondary);
         }
+    }
+    if (!header_menu && ptr.right_pressed && contains(l.header, ptr.x, ptr.y)) {
+        Intent cm;
+        cm.kind = Intent::Kind::OpenContextMenu;
+        cm.index = static_cast<std::size_t>(menu::MenuKind::Chrome);
+        cm.x = ptr.x;
+        cm.y = ptr.y;
+        f.intents.push_back(std::move(cm));
     }
     r.fill_rect(
         RectF{l.header.x + hair, l.header.bottom() - hair, l.header.w - (2.0F * hair), hair},

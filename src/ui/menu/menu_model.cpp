@@ -227,7 +227,26 @@ Item build_view_submenu(const CommandRegistry& registry, const CommandContext& c
                                    MenuIconId::DiskUsage, true));
     push_if(sub.children, make_cmd(registry, context, CommandId::ToggleCommandBar, 0, {},
                                    MenuIconId::View, true));
+    push_sep_if_needed(sub.children);
+    push_if(sub.children, make_cmd(registry, context, CommandId::ToggleColumnSize, 0, {},
+                                   MenuIconId::View, true));
+    push_if(sub.children, make_cmd(registry, context, CommandId::ToggleColumnType, 0, {},
+                                   MenuIconId::View, true));
+    push_if(sub.children, make_cmd(registry, context, CommandId::ToggleColumnModified, 0, {},
+                                   MenuIconId::View, true));
+    push_sep_if_needed(sub.children);
+    push_if(sub.children,
+            make_cmd(registry, context, CommandId::ToggleSidebar, 0, {}, MenuIconId::View, true));
+    push_if(sub.children,
+            make_cmd(registry, context, CommandId::Inspect, 0, {}, MenuIconId::View, true));
     return sub;
+}
+
+void push_hide_sidebar(std::vector<Item>& items, const CommandRegistry& registry,
+                       const CommandContext& context) {
+    push_sep_if_needed(items);
+    push_if(items, make_cmd(registry, context, CommandId::ToggleSidebar, 0, "menu.hide_sidebar",
+                            MenuIconId::Close));
 }
 
 Item build_sort_submenu(const CommandRegistry& registry, const CommandContext& context) {
@@ -346,6 +365,7 @@ std::string_view to_string(MenuKind kind) noexcept {
     case MenuKind::Breadcrumb: return "breadcrumb";
     case MenuKind::SidebarTag: return "sidebar_tag";
     case MenuKind::ShelfItem: return "shelf_item";
+    case MenuKind::Chrome: return "chrome";
     }
     return "list_row";
 }
@@ -403,6 +423,8 @@ std::vector<Item> build(MenuKind kind, const CommandRegistry& registry,
                                 MenuIconId::Terminal));
         push_if(items, make_cmd(registry, context, CommandId::ShowProperties, 0, {},
                                 MenuIconId::Properties));
+        push_sep_if_needed(items);
+        items.push_back(build_view_submenu(registry, context));
         push_sep_if_needed(items);
         push_if(items,
                 make_cmd(registry, context, CommandId::MoveToTrash, 0, {}, MenuIconId::Trash));
@@ -488,6 +510,7 @@ std::vector<Item> build(MenuKind kind, const CommandRegistry& registry,
                                 MenuIconId::DiskUsage));
         push_if(items,
                 make_cmd(registry, context, CommandId::UnmountVolume, 0, {}, MenuIconId::Unmount));
+        push_hide_sidebar(items, registry, context);
         break;
 
     case MenuKind::SidebarBookmark:
@@ -507,6 +530,7 @@ std::vector<Item> build(MenuKind kind, const CommandRegistry& registry,
         push_sep_if_needed(items);
         push_if(items, make_cmd(registry, context, CommandId::ToggleBookmark, target.bookmark,
                                 "menu.remove_bookmark", MenuIconId::Bookmark));
+        push_hide_sidebar(items, registry, context);
         break;
 
     case MenuKind::SidebarRecents:
@@ -521,6 +545,7 @@ std::vector<Item> build(MenuKind kind, const CommandRegistry& registry,
                                 MenuIconId::Trash));
         push_if(items, make_cmd(registry, context, CommandId::ToggleRecentsTracking, 0, {},
                                 MenuIconId::Eye, true));
+        push_hide_sidebar(items, registry, context);
         break;
 
     case MenuKind::TrashRow:
@@ -560,6 +585,7 @@ std::vector<Item> build(MenuKind kind, const CommandRegistry& registry,
                                 MenuIconId::DiskUsage));
         push_if(items, make_cmd(registry, context, CommandId::ToggleBookmark, 0,
                                 "menu.bookmark_folder", MenuIconId::Bookmark));
+        push_hide_sidebar(items, registry, context);
         break;
 
     case MenuKind::SidebarTag:
@@ -578,6 +604,22 @@ std::vector<Item> build(MenuKind kind, const CommandRegistry& registry,
         push_sep_if_needed(items);
         push_if(items,
                 make_cmd(registry, context, CommandId::ShelfClear, 0, {}, MenuIconId::Trash));
+        break;
+
+    case MenuKind::Chrome:
+        push_if(items, make_cmd(registry, context, CommandId::ToggleColumnSize, 0, {},
+                                MenuIconId::View, true));
+        push_if(items, make_cmd(registry, context, CommandId::ToggleColumnType, 0, {},
+                                MenuIconId::View, true));
+        push_if(items, make_cmd(registry, context, CommandId::ToggleColumnModified, 0, {},
+                                MenuIconId::View, true));
+        push_sep_if_needed(items);
+        push_if(items, make_cmd(registry, context, CommandId::ToggleSidebar, 0, {},
+                                MenuIconId::View, true));
+        push_if(items,
+                make_cmd(registry, context, CommandId::Inspect, 0, {}, MenuIconId::View, true));
+        push_if(items, make_cmd(registry, context, CommandId::ToggleCommandBar, 0, {},
+                                MenuIconId::View, true));
         break;
     }
 

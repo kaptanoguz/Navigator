@@ -218,11 +218,12 @@ void BrowserView::draw_top_bar(const BrowserFrame& f, const Layout& l) {
     right -= std::round(p.px(8.0F));
 
     const float room = std::max(right - x, 0.0F);
+    // Idle filter is a search icon. The field opens when it has focus or text (Ctrl+F,
+    // type-to-filter, or a click on the icon) so the row under the tabs stays breadcrumbs.
     const bool needed = f.filter_focused || m.filter_active();
     const FilterBarLayout fb =
-        f.address != nullptr && !needed
-            ? FilterBarLayout{kFilterCollapsed, true}
-            : layout_filter_bar(room / p.scale(), crumbs_width(f) / p.scale(), needed);
+        needed ? layout_filter_bar(room / p.scale(), crumbs_width(f) / p.scale(), true)
+               : FilterBarLayout{kFilterCollapsed, true};
     const float field_w = std::round(p.px(fb.field));
     filter_rect_ = RectF{right - field_w, y, field_w, b};
     draw_filter_field(f, filter_rect_, fb.collapsed);

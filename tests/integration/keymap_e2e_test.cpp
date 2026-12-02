@@ -1735,8 +1735,11 @@ TEST_CASE("docs/keymap.md and load_default_keymap agree row for row", "[keymap][
                                                  "theme.oled_black",
                                                  "theme.nord",
                                                  "theme.catppuccin_mocha",
-                                                 "theme.warm_slate"});
-    REQUIRE(doc.unbound.size() == 93);
+                                                 "theme.warm_slate",
+                                                 "view.column_size",
+                                                 "view.column_type",
+                                                 "view.column_modified"});
+    REQUIRE(doc.unbound.size() == 96);
     for (const DocRow& row : doc.unbound) {
         if (row.command == "ops.toggle_panel") {
             continue; // bound by Phase 8 table

@@ -373,6 +373,12 @@ constexpr std::array kBuiltins{
     entry(CommandId::SetThemeNord, "theme.nord", CommandCategory::App),
     entry(CommandId::SetThemeCatppuccin, "theme.catppuccin_mocha", CommandCategory::App),
     entry(CommandId::SetThemeWarmSlate, "theme.warm_slate", CommandCategory::App),
+    entry(CommandId::ToggleColumnSize, "view.column_size", CommandCategory::View)
+        .hidden_when(ContextFlags::TrashView),
+    entry(CommandId::ToggleColumnType, "view.column_type", CommandCategory::View)
+        .hidden_when(ContextFlags::TrashView),
+    entry(CommandId::ToggleColumnModified, "view.column_modified", CommandCategory::View)
+        .hidden_when(ContextFlags::TrashView),
 };
 
 } // namespace
@@ -604,6 +610,9 @@ std::string_view to_string(CommandId id) noexcept {
     case CommandId::SetThemeNord: return "theme.nord";
     case CommandId::SetThemeCatppuccin: return "theme.catppuccin_mocha";
     case CommandId::SetThemeWarmSlate: return "theme.warm_slate";
+    case CommandId::ToggleColumnSize: return "view.column_size";
+    case CommandId::ToggleColumnType: return "view.column_type";
+    case CommandId::ToggleColumnModified: return "view.column_modified";
     }
     return "unknown";
 }

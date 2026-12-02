@@ -814,3 +814,6 @@ Trash view, running operations, undo state) before it takes focus.
 | (unbound) | `theme.nord` | `SetThemeNord` (1496) | 0 | Switch active theme to Nord |
 | (unbound) | `theme.catppuccin_mocha` | `SetThemeCatppuccin` (1497) | 0 | Switch active theme to Catppuccin Mocha |
 | (unbound) | `theme.warm_slate` | `SetThemeWarmSlate` (1498) | 0 | Switch active theme to Warm Slate |
+| (unbound) | `view.column_size` | `ToggleColumnSize` (1499) | 0 | Show or hide the Details Size column (column-header menu) |
+| (unbound) | `view.column_type` | `ToggleColumnType` (1500) | 0 | Show or hide the Details Type column (column-header menu) |
+| (unbound) | `view.column_modified` | `ToggleColumnModified` (1501) | 0 | Show or hide the Details Modified column (column-header menu) |

@@ -116,6 +116,7 @@ private:
         Meta,
         MetaRow,
         Scroll,
+        Close,
     };
 
     void handle_splitter(const InspectorFrame& f, InspectorOutput& out);

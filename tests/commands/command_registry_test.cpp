@@ -540,6 +540,9 @@ TEST_CASE("Phase 12 (v0.2.0) ids: stable values, names, registered with cmd.<nam
         {CommandId::SetThemeNord, 1496, "theme.nord"},
         {CommandId::SetThemeCatppuccin, 1497, "theme.catppuccin_mocha"},
         {CommandId::SetThemeWarmSlate, 1498, "theme.warm_slate"},
+        {CommandId::ToggleColumnSize, 1499, "view.column_size"},
+        {CommandId::ToggleColumnType, 1500, "view.column_type"},
+        {CommandId::ToggleColumnModified, 1501, "view.column_modified"},
     };
     CommandRegistry registry;
     REQUIRE(navigator::register_builtin_commands(registry));
@@ -550,7 +553,7 @@ TEST_CASE("Phase 12 (v0.2.0) ids: stable values, names, registered with cmd.<nam
         CHECK(e.value > previous);
         previous = e.value;
         CHECK(e.value >= 1450);
-        CHECK(e.value <= 1499);
+        CHECK(e.value <= 1501);
         CHECK(navigator::to_string(e.id) == e.name);
         const CommandInfo* by_id = registry.find(e.id);
         REQUIRE(by_id != nullptr);
